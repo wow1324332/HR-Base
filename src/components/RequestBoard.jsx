@@ -97,6 +97,7 @@ export default function RequestBoard({
         ...prev,
         ...externalFormModal.prefill,
       }));
+      setModalStep('FORM');
     }
   }, [externalFormModal]);
 
@@ -585,7 +586,6 @@ export default function RequestBoard({
         )}
       </div>
 
-      {/* [모달 1] MEMBER 문서 신청 폼 */}
       {/* [모달 2] MASTER 문서 파일 등록 및 처리 완료 모달 */}
       {selectedReq && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
