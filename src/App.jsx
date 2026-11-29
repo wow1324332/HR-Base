@@ -8,6 +8,7 @@ import Sidebar from './components/Sidebar';
 import DashboardHome from './components/DashboardHome';
 import NoticeBoard from './components/NoticeBoard';
 import RequestBoard from './components/RequestBoard';
+import AttendanceBoard from './components/AttendanceBoard';
 import UserApprovalBoard from './components/UserApprovalBoard';
 import MemberManageBoard from './components/MemberManageBoard';
 import FloatingMessenger from './components/FloatingMessenger';
@@ -23,6 +24,7 @@ export default function App() {
   const [requests, setRequests] = useState([]);
   const [memberUsers, setMemberUsers] = useState([]);
   const [notices, setNotices] = useState([]);
+  const [attendanceReports, setAttendanceReports] = useState([]);
 
   // 향후 AI 봇이 신청 모달을 자동으로 띄울 때 사용할 상태
   const [externalFormModal, setExternalFormModal] = useState({
@@ -80,7 +82,25 @@ export default function App() {
           }
           return (b.createdAtClient || 0) - (a.createdAtClient || 0);
         });
-      setNotices(list);
+    setNotices(list);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // 월별 근태 · 연차 보고서 실시간 구독
+  useEffect(() => {
+    if (!user) {
+      setAttendanceReports([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'hr_attendance_reports'),
+      orderBy('createdAtClient', 'desc')
+    );
+    const unsubscribe = onSnapshot(q, (snap) => {
+      setAttendanceReports(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
     return () => unsubscribe();
@@ -157,12 +177,22 @@ export default function App() {
     (n) => !Array.isArray(n.readBy) || !n.readBy.includes(myReadKey)
   ).length;
 
+  // 권한별 미확인 근태 보고서 개수 (MASTER: 확인대기 건수, MEMBER: 보완요청 건수)
+  const scopedAttendance = isMaster
+    ? attendanceReports
+    : attendanceReports.filter((r) => r.branch === user.branch);
+  const pendingAttendanceCount = scopedAttendance.filter((r) =>
+    isMaster ? r.status === 'PENDING' : r.status === 'REVISION'
+  ).length;
+
   const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
   const menuTitleMap = {
     dashboard: '통합 대시보드',
     notices: '공지사항',
     'req-active': `${docGroupTitle} / ${isMaster ? '문서 접수 및 발급' : '문서 신청 및 진행'}`,
     'req-history': `${docGroupTitle} / 발급 내역`,
+    'att-upload': `근태 관리 / ${isMaster ? '근태 보고 접수 · 확인' : '근태 등록하기'}`,
+    'att-history': '근태 관리 / 보고 완료 내역',
     'user-approval': '회원 관리 / 가입 승인 관리',
     'user-list': '회원 관리 / 가입 회원 정보',
   };
@@ -179,6 +209,7 @@ export default function App() {
         pendingCount={pendingCount}
         pendingUserCount={pendingUserCount}
         unreadNoticeCount={unreadNoticeCount}
+        pendingAttendanceCount={pendingAttendanceCount}
         onLogout={handleLogout}
       />
 
@@ -235,7 +266,23 @@ export default function App() {
               />
             )}
 
-          {activeMenu === 'user-approval' && isMaster && (
+            {activeMenu === 'att-upload' && (
+              <AttendanceBoard
+                user={user}
+                reports={scopedAttendance}
+                mode="active"
+              />
+            )}
+
+            {activeMenu === 'att-history' && (
+              <AttendanceBoard
+                user={user}
+                reports={scopedAttendance}
+                mode="history"
+              />
+            )}
+
+            {activeMenu === 'user-approval' && isMaster && (
               <UserApprovalBoard memberUsers={memberUsers} />
             )}
 
