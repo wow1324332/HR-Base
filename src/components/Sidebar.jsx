@@ -49,16 +49,16 @@ export default function Sidebar({
         isCollapsed ? 'w-20' : 'w-60'
       }`}
     >
-      {/* 상단 로고 & 폴딩 토글 버튼 */}
+    {/* 상단 로고 & 폴딩 토글 버튼 */}
       <div>
-        <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">
+        <div className="h-20 px-3 flex items-center justify-between border-b border-white/10 overflow-hidden">
           {!isCollapsed && (
-            <div className="flex items-center gap-2.5 overflow-hidden">
+            <div className="flex-1 h-full flex items-center justify-center overflow-hidden pr-1">
               <img
                 src="/hr-logo.png"
                 alt="HR Base"
                 onError={(e) => (e.currentTarget.style.display = 'none')}
-                className="h-8 w-auto object-contain"
+                className="w-48 max-w-none h-auto object-contain scale-150 pointer-events-none select-none"
               />
             </div>
           )}
@@ -66,7 +66,7 @@ export default function Sidebar({
             type="button"
             onClick={() => setIsCollapsed((prev) => !prev)}
             title={isCollapsed ? '메뉴 펼치기' : '메뉴 접기'}
-            className={`p-2 rounded-xl bg-white/5 hover:bg-white/15 text-blue-200 hover:text-white transition cursor-pointer ${
+            className={`relative z-10 shrink-0 p-2 rounded-xl bg-white/5 hover:bg-white/15 text-blue-200 hover:text-white transition cursor-pointer ${
               isCollapsed ? 'mx-auto' : ''
             }`}
           >
