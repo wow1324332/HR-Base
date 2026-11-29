@@ -22,9 +22,34 @@ import {
   Building2,
   Paperclip,
   Search,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
 import { DOC_CATEGORIES, ROLES, BRANCH_LIST } from '../constants';
+
+const INITIAL_FORM = {
+  docType: DOC_CATEGORIES[0],
+  // 공통 신청자(임직원) 정보
+  targetName: '',
+  targetEmpNo: '',
+  joinDate: '',
+  department: '',
+  // 1. 재직증명 신청서 전용 항목
+  position: '',
+  birthDate: '',
+  purpose: '',
+  quantity: 1,
+  needWithholding: false,
+  withholdingYear: String(new Date().getFullYear() - 1),
+  withholdingQty: 1,
+  // 2. 건강보험 피부양자 신청서 전용 항목
+  dependentName: '',
+  dependentRrn: '',
+  dependentRelation: '',
+  // 공통 전달 메모
+  memo: '',
+};
 
 export default function RequestBoard({
   user,
@@ -36,22 +61,21 @@ export default function RequestBoard({
   const isMaster = user.role === ROLES.MASTER;
   const isHistoryMode = mode === 'history';
 
-  // 신청 모달 상태 (AI 봇에서도 제어할 수 있도록 상위 state와 호환)
+  // 신청 모달 상태
   const [localModalOpen, setLocalModalOpen] = useState(false);
   const isModalOpen = externalFormModal?.isOpen || localModalOpen;
 
-  const [form, setForm] = useState({
-    targetName: '',
-    targetEmpNo: '',
-    docType: DOC_CATEGORIES[0],
-    purpose: '',
-    memo: '',
-  });
+  const [form, setForm] = useState(INITIAL_FORM);
+  const [evidenceFile, setEvidenceFile] = useState(null); // 피부양자 증빙(가족관계증명서)
+  const evidenceInputRef = useRef(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // MASTER 파일 업로드 모달 상태
+  // 주민등록번호 보안 열람 토글 상태
+  const [revealedRrnId, setRevealedRrnId] = useState(null);
+
+  // MASTER 파일 업로드 모달 상태 (재직증명서+원천징수영수증 동시 첨부 대비 배열 관리)
   const [selectedReq, setSelectedReq] = useState(null);
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedFiles, setSelectedFiles] = useState([]);
   const [masterComment, setMasterComment] = useState('');
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef(null);
@@ -77,58 +101,18 @@ export default function RequestBoard({
     }
   };
 
-  // [MEMBER] 새 문서 신청 등록
-  const handleCreateRequest = async (e) => {
-    e.preventDefault();
-    if (!form.targetName.trim() || !form.purpose.trim()) return;
-
-    setSubmitting(true);
-    try {
-      await addDoc(collection(db, 'hr_requests'), {
-        targetName: form.targetName.trim(),
-        targetEmpNo: form.targetEmpNo.trim() || '미입력',
-        docType: form.docType,
-        purpose: form.purpose.trim(),
-        memo: form.memo.trim(),
-        requesterUid: user.uid,
-        requesterName: user.name,
-        branch: user.branch,
-        status: 'PENDING', // PENDING | COMPLETED | REJECTED
-        fileName: null,
-        fileDataUrl: null,
-        masterComment: '',
-        createdAt: serverTimestamp(),
-        createdAtClient: Date.now(),
-      });
-
-      setForm({
-        targetName: '',
-        targetEmpNo: '',
-        docType: DOC_CATEGORIES[0],
-        purpose: '',
-        memo: '',
-      });
-      closeRequestModal();
-    } catch (err) {
-      console.error(err);
-      alert('신청 저장 중 오류가 발생했습니다. Firestore 데이터베이스 생성 및 규칙을 확인해 주세요.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // 파일을 Base64 DataURL로 변환 (700KB 이하 권장 - Firestore 단일 문서 1MB 제한 대응)
-  const handleFileSelect = (e) => {
+// [MEMBER] 피부양자 신청용 증빙서류(가족관계증명서) 파일 선택
+  const handleEvidenceSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 750 * 1024) {
-      alert('시연 환경에서는 750KB 이하의 문서(PDF, 이미지, 텍스트 등)를 첨부해 주세요.');
+    if (file.size > 500 * 1024) {
+      alert('증빙 파일은 500KB 이하의 PDF 또는 이미지 파일을 첨부해 주세요.');
       e.target.value = '';
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      setSelectedFile({
+      setEvidenceFile({
         name: file.name,
         dataUrl: reader.result,
       });
@@ -136,11 +120,105 @@ export default function RequestBoard({
     reader.readAsDataURL(file);
   };
 
-  // [MASTER] 문서 파일 등록 및 발급 완료 처리
+  // [MEMBER] 새 문서 신청 등록
+  const handleCreateRequest = async (e) => {
+    e.preventDefault();
+    const isEmploymentCert = form.docType === DOC_CATEGORIES[0];
+
+    if (!isEmploymentCert && !evidenceFile) {
+      alert('피부양자 본인 기준의 가족관계증명서(상세) 증빙 파일을 첨부해 주세요.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const summaryPurpose = isEmploymentCert
+        ? form.purpose.trim()
+        : `피부양자 등재 (${form.dependentName.trim()} · ${form.dependentRelation.trim()})`;
+
+      await addDoc(collection(db, 'hr_requests'), {
+        docType: form.docType,
+        // 공통 임직원 정보
+        targetName: form.targetName.trim(),
+        targetEmpNo: form.targetEmpNo.trim(),
+        joinDate: form.joinDate,
+        department: form.department.trim(),
+        // 재직증명 신청서 전용 데이터
+        position: isEmploymentCert ? form.position.trim() : '',
+        birthDate: isEmploymentCert ? form.birthDate : '',
+        purpose: summaryPurpose,
+        quantity: isEmploymentCert ? Number(form.quantity) || 1 : 1,
+        needWithholding: isEmploymentCert ? form.needWithholding : false,
+        withholdingYear:
+          isEmploymentCert && form.needWithholding ? form.withholdingYear.trim() : '',
+        withholdingQty:
+          isEmploymentCert && form.needWithholding ? Number(form.withholdingQty) || 1 : 0,
+        // 건강보험 피부양자 신청서 전용 데이터
+        dependentName: !isEmploymentCert ? form.dependentName.trim() : '',
+        dependentRrn: !isEmploymentCert ? form.dependentRrn.trim() : '',
+        dependentRelation: !isEmploymentCert ? form.dependentRelation.trim() : '',
+        evidenceFileName: !isEmploymentCert && evidenceFile ? evidenceFile.name : null,
+        evidenceFileDataUrl: !isEmploymentCert && evidenceFile ? evidenceFile.dataUrl : null,
+        // 메타 데이터
+        memo: form.memo.trim(),
+        requesterUid: user.uid,
+        requesterName: user.name,
+        branch: user.branch,
+        status: 'PENDING',
+        issuedFiles: [],
+        fileName: null,
+        fileDataUrl: null,
+        masterComment: '',
+        createdAt: serverTimestamp(),
+        createdAtClient: Date.now(),
+      });
+
+      setForm(INITIAL_FORM);
+      setEvidenceFile(null);
+      closeRequestModal();
+    } catch (err) {
+      console.error(err);
+      alert('신청 저장 중 오류가 발생했습니다. 첨부 파일 용량이나 네트워크를 확인해 주세요.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // [MASTER] 발급할 문서 파일 선택 (다중 첨부 지원)
+  const handleFileSelect = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const totalSize = files.reduce((acc, f) => acc + f.size, 0);
+    if (totalSize > 650 * 1024) {
+      alert('첨부 파일 합계 용량은 650KB 이하로 등록해 주세요.');
+      e.target.value = '';
+      return;
+    }
+
+    Promise.all(
+      files.map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve({ name: file.name, dataUrl: reader.result });
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((loaded) => {
+      setSelectedFiles((prev) => [...prev, ...loaded]);
+      e.target.value = '';
+    });
+  };
+
+  // [MASTER] 문서 파일 등록 및 발급·처리 완료
   const handleMasterIssue = async (e) => {
     e.preventDefault();
-    if (!selectedReq || !selectedFile) {
-      alert('발급할 문서 파일을 첨부해 주세요.');
+    if (!selectedReq) return;
+
+    const isEmploymentCert = selectedReq.docType === DOC_CATEGORIES[0];
+    if (isEmploymentCert && selectedFiles.length === 0) {
+      alert('발급할 증명서 파일을 첨부해 주세요.');
       return;
     }
 
@@ -149,18 +227,23 @@ export default function RequestBoard({
       const ref = doc(db, 'hr_requests', selectedReq.id);
       await updateDoc(ref, {
         status: 'COMPLETED',
-        fileName: selectedFile.name,
-        fileDataUrl: selectedFile.dataUrl,
-        masterComment: masterComment.trim() || '검토 후 정상 발급되었습니다.',
+        issuedFiles: selectedFiles,
+        fileName: selectedFiles[0]?.name || null,
+        fileDataUrl: selectedFiles[0]?.dataUrl || null,
+        masterComment:
+          masterComment.trim() ||
+          (isEmploymentCert
+            ? '검토 후 증명서 발급이 완료되었습니다.'
+            : '건강보험 피부양자 등재 처리가 완료되었습니다.'),
         issuedBy: user.name,
         issuedAtClient: Date.now(),
       });
       setSelectedReq(null);
-      setSelectedFile(null);
+      setSelectedFiles([]);
       setMasterComment('');
     } catch (err) {
       console.error(err);
-      alert('문서 등록 중 오류가 발생했습니다.');
+      alert('처리 중 오류가 발생했습니다.');
     } finally {
       setUploading(false);
     }
@@ -308,186 +391,510 @@ export default function RequestBoard({
             </p>
           </div>
         ) : (
-          visibleRequests.map((req) => (
-            <div
-              key={req.id}
-              className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-200 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            >
-              {/* 좌측 신청 상세 정보 */}
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* 상태 배지 */}
-                  {req.status === 'PENDING' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
-                      <Clock className="w-3 h-3" /> 승인·발급 대기
-                    </span>
-                  )}
-                  {req.status === 'COMPLETED' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                      <CheckCircle2 className="w-3 h-3" /> 발급 완료
-                    </span>
-                  )}
-                  {req.status === 'REJECTED' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
-                      <XCircle className="w-3 h-3" /> 반려됨
-                    </span>
-                  )}
+          visibleRequests.map((req) => {
+            const isEmploymentCert = req.docType === DOC_CATEGORIES[0];
+            const filesToDownload =
+              req.issuedFiles?.length > 0
+                ? req.issuedFiles
+                : req.fileDataUrl
+                ? [{ name: req.fileName || `${req.targetName}_${req.docType}.pdf`, dataUrl: req.fileDataUrl }]
+                : [];
 
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0B1E3B] bg-slate-100 px-2 py-0.5 rounded-md">
-                    <Building2 className="w-3 h-3 text-blue-600" />
-                    {req.branch}
-                  </span>
+            return (
+              <div
+                key={req.id}
+                className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-200 transition flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              >
+                {/* 좌측 신청 상세 정보 */}
+                <div className="space-y-2 flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {req.status === 'PENDING' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
+                        <Clock className="w-3 h-3" /> 접수·대기중
+                      </span>
+                    )}
+                    {req.status === 'COMPLETED' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+                        <CheckCircle2 className="w-3 h-3" /> 발급·처리완료
+                      </span>
+                    )}
+                    {req.status === 'REJECTED' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
+                        <XCircle className="w-3 h-3" /> 반려됨
+                      </span>
+                    )}
 
-                  <span className="text-sm font-extrabold text-slate-900">
-                    [{req.docType}] {req.targetName}
-                    {req.targetEmpNo && req.targetEmpNo !== '미입력' ? ` (${req.targetEmpNo})` : ''}
-                  </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0B1E3B] bg-white px-2 py-0.5 rounded-md">
+                      <Building2 className="w-3 h-3 text-blue-600" />
+                      {req.branch}
+                    </span>
+
+                    <span
+                      className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md ${
+                        isEmploymentCert
+                          ? 'bg-[#0B1E3B] text-white'
+                          : 'bg-indigo-600 text-white'
+                      }`}
+                    >
+                      {req.docType}
+                    </span>
+
+                    <span className="text-sm font-extrabold text-slate-900">
+                      {req.targetName} ({req.targetEmpNo})
+                    </span>
+                  </div>
+
+                  {/* 문서별 세부 기재 항목 화이트 박스 */}
+                  <div className="bg-white/85 rounded-xl px-3.5 py-2.5 text-xs text-slate-700 space-y-1">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      <span>
+                        <strong className="text-slate-500">부서:</strong> {req.department || '-'}
+                      </span>
+                      {isEmploymentCert && (
+                        <span>
+                          <strong className="text-slate-500">직위:</strong> {req.position || '-'}
+                        </span>
+                      )}
+                      <span>
+                        <strong className="text-slate-500">입사일자:</strong> {req.joinDate || '-'}
+                      </span>
+                      {isEmploymentCert && (
+                        <span>
+                          <strong className="text-slate-500">생년월일:</strong> {req.birthDate || '-'}
+                        </span>
+                      )}
+                    </div>
+
+                    {isEmploymentCert ? (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 border-t border-slate-200/60">
+                        <span>
+                          <strong className="text-slate-500">사용 용도:</strong> {req.purpose}
+                        </span>
+                        <span>
+                          <strong className="text-slate-500">신청 수량:</strong> {req.quantity || 1}부
+                        </span>
+                        <span>
+                          <strong className="text-slate-500">원천징수영수증:</strong>{' '}
+                          {req.needWithholding ? (
+                            <span className="font-extrabold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                              발급 필요 ({req.withholdingYear}년 · {req.withholdingQty}부)
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">미신청</span>
+                          )}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 border-t border-slate-200/60">
+                        <span>
+                          <strong className="text-slate-500">등재 피부양자:</strong>{' '}
+                          <strong className="text-slate-900">{req.dependentName}</strong> ({req.dependentRelation})
+                        </span>
+
+                        <span className="inline-flex items-center gap-1.5">
+                          <strong className="text-slate-500">주민등록번호:</strong>
+                          <span className="font-mono font-bold text-slate-800">
+                            {revealedRrnId === req.id ? req.dependentRrn : '개인정보 보호 숨김'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedRrnId(revealedRrnId === req.id ? null : req.id)
+                            }
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer"
+                          >
+                            {revealedRrnId === req.id ? (
+                              <>
+                                <EyeOff className="w-3 h-3" /> 숨김
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="w-3 h-3" /> 열람
+                              </>
+                            )}
+                          </button>
+                        </span>
+
+                        {req.evidenceFileDataUrl && (
+                          <a
+                            href={req.evidenceFileDataUrl}
+                            download={
+                              req.evidenceFileName || `${req.dependentName}_가족관계증명서_상세.pdf`
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition"
+                          >
+                            <Paperclip className="w-3 h-3" />
+                            <span>가족관계증명서(상세) 다운로드</span>
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
+                    <span>신청담당: {req.requesterName}</span>
+                    <span>·</span>
+                    <span>접수일시: {formatDate(req.createdAtClient)}</span>
+                    {req.memo && <span>· 메모: {req.memo}</span>}
+                    {req.masterComment && (
+                      <span className="text-blue-700 bg-white px-2 py-0.5 rounded font-bold">
+                        본사 코멘트: {req.masterComment}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <p className="text-xs text-slate-600">
-                  <span className="font-semibold text-slate-700">제출 용도:</span> {req.purpose}
-                  {req.memo && <span className="text-slate-400"> · 요청메모: {req.memo}</span>}
-                </p>
+                {/* 우측 권한별 액션 버튼 */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {req.status === 'COMPLETED' &&
+                    filesToDownload.map((file, idx) => (
+                      <a
+                        key={idx}
+                        href={file.dataUrl}
+                        download={file.name}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          {filesToDownload.length > 1 ? `발급문서 ${idx + 1}` : '발급문서 다운로드'}
+                        </span>
+                      </a>
+                    ))}
 
-                <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
-                  <span>신청담당: {req.requesterName}</span>
-                  <span>·</span>
-                  <span>접수일시: {formatDate(req.createdAtClient)}</span>
-                  {req.masterComment && (
-                    <span className="text-blue-700 bg-blue-50 px-2 py-0.5 rounded font-medium">
-                      본사 코멘트: {req.masterComment}
-                    </span>
+                  {isMaster && req.status === 'PENDING' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedReq(req);
+                          setSelectedFiles([]);
+                          setMasterComment('');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#15325E] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                      >
+                        <UploadCloud className="w-3.5 h-3.5 text-blue-400" />
+                        <span>{isEmploymentCert ? '문서 등록·발급' : '검토·처리완료'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReject(req)}
+                        className="px-2.5 py-2 rounded-xl bg-white hover:bg-rose-50 hover:text-rose-600 text-slate-600 text-xs font-bold transition cursor-pointer"
+                      >
+                        반려
+                      </button>
+                    </>
+                  )}
+
+                  {(isMaster || req.status === 'PENDING') && (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(req.id)}
+                      title="내역 삭제"
+                      className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   )}
                 </div>
               </div>
-
-              {/* 우측 권한별 액션 버튼 */}
-              <div className="flex items-center gap-2 shrink-0">
-                {/* 발급 완료된 파일이 있으면 누구나 다운로드 가능 */}
-                {req.status === 'COMPLETED' && req.fileDataUrl && (
-                  <a
-                    href={req.fileDataUrl}
-                    download={req.fileName || `${req.targetName}_${req.docType}.pdf`}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>문서 다운로드</span>
-                  </a>
-                )}
-
-                {/* MASTER 전용: 대기 중인 건에 파일 등록 또는 반려 */}
-                {isMaster && req.status === 'PENDING' && (
-                  <>
-                    <button
-                      onClick={() => {
-                        setSelectedReq(req);
-                        setSelectedFile(null);
-                        setMasterComment('');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#15325E] text-white text-xs font-bold shadow-sm transition cursor-pointer"
-                    >
-                      <UploadCloud className="w-3.5 h-3.5 text-blue-400" />
-                      <span>문서 등록·발급</span>
-                    </button>
-                    <button
-                      onClick={() => handleReject(req)}
-                      className="px-2.5 py-2 rounded-xl border border-slate-200 hover:bg-rose-50 hover:text-rose-600 text-slate-500 text-xs font-semibold transition cursor-pointer"
-                    >
-                      반려
-                    </button>
-                  </>
-                )}
-
-                {/* 삭제 버튼 (MASTER 또는 대기 상태인 본인 신청 건) */}
-                {(isMaster || req.status === 'PENDING') && (
-                  <button
-                    onClick={() => handleDelete(req.id)}
-                    title="내역 삭제"
-                    className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
       {/* [모달 1] MEMBER 문서 신청 폼 */}
+      {/* [모달 1] MEMBER 2종 인사 문서 맞춤 신청 모달 */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between">
+          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]">
+            <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between shrink-0">
               <h4 className="text-sm font-extrabold flex items-center gap-2">
                 <FilePlus2 className="w-4 h-4 text-blue-400" />
-                인사 문서 발급 신청 ({user.branch})
+                인사 서류 접수 신청 ({user.branch})
               </h4>
-              <button onClick={closeRequestModal} className="text-blue-200 hover:text-white cursor-pointer">
+              <button
+                type="button"
+                onClick={closeRequestModal}
+                className="text-blue-200 hover:text-white cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateRequest} className="p-5 space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">대상 임직원 성명 *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="예: 김민정"
-                    value={form.targetName}
-                    onChange={(e) => setForm({ ...form, targetName: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">대상자 사번 (선택)</label>
-                  <input
-                    type="text"
-                    placeholder="예: RM-3042"
-                    value={form.targetEmpNo}
-                    onChange={(e) => setForm({ ...form, targetEmpNo: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-              </div>
-
+            <form onSubmit={handleCreateRequest} className="p-5 space-y-4 overflow-y-auto">
+              {/* 상단 문서 종류 선택 탭 */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">신청 문서 종류 *</label>
-                <select
-                  value={form.docType}
-                  onChange={(e) => setForm({ ...form, docType: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  신청 서류 선택 *
+                </label>
+                <div className="grid grid-cols-2 bg-slate-200/80 p-1 rounded-xl gap-1">
                   {DOC_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setForm({ ...form, docType: cat })}
+                      className={`py-2 text-xs font-extrabold rounded-lg transition cursor-pointer ${
+                        form.docType === cat
+                          ? 'bg-[#0B1E3B] text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
                       {cat}
-                    </option>
+                    </button>
                   ))}
-                </select>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">제출 용도 *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="예: 금융기관(은행) 제출용 / 관공서 제출용"
-                  value={form.purpose}
-                  onChange={(e) => setForm({ ...form, purpose: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
+              {/* 공통: 대상 임직원 기본 정보 */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                <p className="text-xs font-extrabold text-[#0B1E3B]">신청 대상 임직원 정보</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">이름 *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="성명 입력"
+                      value={form.targetName}
+                      onChange={(e) => setForm({ ...form, targetName: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">사번 *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="사번 입력"
+                      value={form.targetEmpNo}
+                      onChange={(e) => setForm({ ...form, targetEmpNo: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">부서 *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="소속 부서 입력"
+                      value={form.department}
+                      onChange={(e) => setForm({ ...form, department: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">입사일자 *</label>
+                    <input
+                      type="date"
+                      required
+                      value={form.joinDate}
+                      onChange={(e) => setForm({ ...form, joinDate: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+
+                  {form.docType === DOC_CATEGORIES[0] && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">직위 *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="예: 사원, 대리, 과장"
+                          value={form.position}
+                          onChange={(e) => setForm({ ...form, position: e.target.value })}
+                          className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">생년월일 *</label>
+                        <input
+                          type="date"
+                          required
+                          value={form.birthDate}
+                          onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
+                          className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
 
+              {/* 분기 1: 재직증명 신청서 전용 항목 */}
+              {form.docType === DOC_CATEGORIES[0] ? (
+                <div className="p-3.5 rounded-xl bg-blue-50/50 border border-blue-200/70 space-y-3">
+                  <p className="text-xs font-extrabold text-[#0B1E3B]">발급 상세 정보</p>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="col-span-2">
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">사용 용도 *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="예: 금융기관 제출용 / 관공서 제출용"
+                        value={form.purpose}
+                        onChange={(e) => setForm({ ...form, purpose: e.target.value })}
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">신청 수량(부) *</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="20"
+                        required
+                        value={form.quantity}
+                        onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 원천징수영수증 동시 발급 여부 */}
+                  <div className="pt-2 border-t border-blue-200/60">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.needWithholding}
+                        onChange={(e) =>
+                          setForm({ ...form, needWithholding: e.target.checked })
+                        }
+                        className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="text-xs font-extrabold text-[#0B1E3B]">
+                        원천징수영수증 함께 발급 신청
+                      </span>
+                    </label>
+
+                    {form.needWithholding && (
+                      <div className="mt-2.5 grid grid-cols-2 gap-3 bg-white p-3 rounded-xl border border-blue-200">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                            발급 대상 연도 *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="예: 2025년"
+                            value={form.withholdingYear}
+                            onChange={(e) =>
+                              setForm({ ...form, withholdingYear: e.target.value })
+                            }
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                            원천징수 신청 수량(부) *
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="20"
+                            required
+                            value={form.withholdingQty}
+                            onChange={(e) =>
+                              setForm({ ...form, withholdingQty: e.target.value })
+                            }
+                            className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* 분기 2: 건강보험 피부양자 신청서 전용 항목 */
+                <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200/70 space-y-3">
+                  <p className="text-xs font-extrabold text-[#0B1E3B]">피부양자 등재 대상자 정보</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        추가할 피부양자 이름 *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="피부양자 성명 입력"
+                        value={form.dependentName}
+                        onChange={(e) => setForm({ ...form, dependentName: e.target.value })}
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        피부양자와의 관계 *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="예: 배우자, 자녀, 부, 모"
+                        value={form.dependentRelation}
+                        onChange={(e) =>
+                          setForm({ ...form, dependentRelation: e.target.value })
+                        }
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      피부양자 주민등록번호 *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="하이픈(-)을 포함하여 주민등록번호 입력"
+                      value={form.dependentRrn}
+                      onChange={(e) => setForm({ ...form, dependentRrn: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl font-mono focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      증빙 첨부 : 피부양자 본인 기준 가족관계증명서(상세) *
+                    </label>
+                    <input
+                      ref={evidenceInputRef}
+                      type="file"
+                      onChange={handleEvidenceSelect}
+                      className="hidden"
+                    />
+                    <div
+                      onClick={() => evidenceInputRef.current?.click()}
+                      className="border-2 border-dashed border-indigo-300 hover:border-indigo-500 bg-white rounded-xl p-3.5 text-center cursor-pointer transition"
+                    >
+                      <Paperclip className="w-4 h-4 text-indigo-600 mx-auto mb-1" />
+                      {evidenceFile ? (
+                        <p className="text-xs font-bold text-indigo-700">{evidenceFile.name}</p>
+                      ) : (
+                        <>
+                          <p className="text-xs font-bold text-slate-700">
+                            클릭하여 가족관계증명서(상세) 파일 첨부
+                          </p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            반드시 피부양자 본인 기준으로 상세 발급된 서류를 첨부해 주세요
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">본사 전달 메모 (선택)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  본사 전달 메모 (선택)
+                </label>
                 <input
                   type="text"
-                  placeholder="예: 주민번호 뒷자리 마스킹 처리 부탁드립니다."
+                  placeholder="추가 요청사항이 있으면 입력해 주세요."
                   value={form.memo}
                   onChange={(e) => setForm({ ...form, memo: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
@@ -504,7 +911,7 @@ export default function RequestBoard({
                   disabled={submitting}
                   className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
                 >
-                  {submitting ? '접수 중...' : '본사에 발급 요청하기'}
+                  {submitting ? '접수 중...' : '본사에 서류 접수하기'}
                 </button>
               </div>
             </form>
@@ -512,16 +919,19 @@ export default function RequestBoard({
         </div>
       )}
 
-      {/* [모달 2] MASTER 문서 파일 업로드 & 발급 모달 */}
+      {/* [모달 2] MASTER 문서 파일 등록 및 처리 완료 모달 */}
       {selectedReq && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
             <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between">
               <h4 className="text-sm font-extrabold flex items-center gap-2">
                 <UploadCloud className="w-4 h-4 text-blue-400" />
-                문서 파일 등록 및 발급 완료 처리
+                {selectedReq.docType === DOC_CATEGORIES[0]
+                  ? '증명서 파일 등록 및 발급 처리'
+                  : '피부양자 등재 검토 및 완료 처리'}
               </h4>
               <button
+                type="button"
                 onClick={() => setSelectedReq(null)}
                 className="text-blue-200 hover:text-white cursor-pointer"
               >
@@ -530,52 +940,95 @@ export default function RequestBoard({
             </div>
 
             <form onSubmit={handleMasterIssue} className="p-5 space-y-4">
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
                 <p className="font-extrabold text-[#0B1E3B] text-sm">
-                  [{selectedReq.docType}] {selectedReq.targetName}
+                  [{selectedReq.docType}] {selectedReq.targetName} ({selectedReq.targetEmpNo})
                 </p>
-                <p className="text-slate-600">소속/요청지사: {selectedReq.branch} ({selectedReq.requesterName})</p>
-                <p className="text-slate-600">제출 용도: {selectedReq.purpose}</p>
-                {selectedReq.memo && <p className="text-blue-700">요청 메모: {selectedReq.memo}</p>}
+                <p className="text-slate-600">
+                  사업장/부서: {selectedReq.branch} · {selectedReq.department}
+                </p>
+
+                {selectedReq.docType === DOC_CATEGORIES[0] ? (
+                  <>
+                    <p className="text-slate-600">
+                      용도/수량: {selectedReq.purpose} ({selectedReq.quantity || 1}부)
+                    </p>
+                    {selectedReq.needWithholding && (
+                      <p className="font-extrabold text-blue-700 bg-blue-100/70 px-2.5 py-1.5 rounded-lg mt-1">
+                        📌 원천징수영수증 동시 발급 요청: {selectedReq.withholdingYear}년 ({selectedReq.withholdingQty}부)
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p className="text-slate-700">
+                      등재 대상: <strong>{selectedReq.dependentName}</strong> ({selectedReq.dependentRelation})
+                    </p>
+                    <p className="text-slate-700 font-mono">
+                      주민등록번호: {selectedReq.dependentRrn}
+                    </p>
+                  </>
+                )}
               </div>
 
               {/* 파일 선택 영역 */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  발급된 문서 파일 첨부 (PDF, 이미지, 한글 등) *
+                  {selectedReq.docType === DOC_CATEGORIES[0]
+                    ? '발급 문서 파일 첨부 (재직증명서·원천징수영수증 동시 선택 가능) *'
+                    : '처리 확인서 파일 첨부 (선택사항)'}
                 </label>
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
                   onChange={handleFileSelect}
                   className="hidden"
                 />
                 <div
                   onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-blue-200 hover:border-blue-500 bg-blue-50/40 rounded-xl p-5 text-center cursor-pointer transition"
+                  className="border-2 border-dashed border-blue-200 hover:border-blue-500 bg-blue-50/40 rounded-xl p-4 text-center cursor-pointer transition"
                 >
-                  <Paperclip className="w-5 h-5 text-blue-600 mx-auto mb-1.5" />
-                  {selectedFile ? (
-                    <p className="text-xs font-bold text-blue-700">{selectedFile.name}</p>
-                  ) : (
-                    <>
-                      <p className="text-xs font-bold text-slate-700">클릭하여 발급 완료된 문서 선택</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">선택 즉시 해당 지사에서 다운로드 가능해집니다</p>
-                    </>
-                  )}
+                  <Paperclip className="w-5 h-5 text-blue-600 mx-auto mb-1" />
+                  <p className="text-xs font-bold text-slate-700">클릭하여 파일 추가</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    여러 개의 파일을 한 번에 선택하거나 추가할 수 있습니다
+                  </p>
                 </div>
+
+                {selectedFiles.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    {selectedFiles.map((f, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between bg-slate-100 px-3 py-1.5 rounded-lg text-xs"
+                      >
+                        <span className="font-bold text-blue-700 truncate">{f.name}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer ml-2"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  지사 전달 코멘트 (선택)
+                  사업장 전달 코멘트 (선택)
                 </label>
                 <input
                   type="text"
-                  placeholder="예: 직인 날인본 첨부해 드립니다."
+                  placeholder="예: 직인 날인본 첨부합니다 / 공단 신고 완료되었습니다."
                   value={masterComment}
                   onChange={(e) => setMasterComment(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
@@ -589,10 +1042,13 @@ export default function RequestBoard({
                 </button>
                 <button
                   type="submit"
-                  disabled={uploading || !selectedFile}
+                  disabled={
+                    uploading ||
+                    (selectedReq.docType === DOC_CATEGORIES[0] && selectedFiles.length === 0)
+                  }
                   className="px-4 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#15325E] text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-40"
                 >
-                  {uploading ? '파일 등록 중...' : '문서 등록 및 발급 완료'}
+                  {uploading ? '처리 중...' : '처리 완료 및 회신'}
                 </button>
               </div>
             </form>
