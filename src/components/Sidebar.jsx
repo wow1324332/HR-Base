@@ -22,18 +22,39 @@ export default function Sidebar({
   onLogout,
 }) {
   const isMaster = user.role === ROLES.MASTER;
+
+  // 문서 메뉴 아코디언 상태
+  const isReqSectionActive =
+    activeMenu === 'req-active' || activeMenu === 'req-history';
+  const [isReqMenuOpen, setIsReqMenuOpen] = useState(isReqSectionActive);
+
+  // 회원 관리 아코디언 상태
   const isUserSectionActive =
     activeMenu === 'user-approval' || activeMenu === 'user-list';
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(isUserSectionActive);
 
-  // 회원 관리 하위 메뉴가 활성화되면 아코디언도 열린 상태 유지
   useEffect(() => {
-    if (isUserSectionActive) {
-      setIsUserMenuOpen(true);
-    }
+    if (isReqSectionActive) setIsReqMenuOpen(true);
+  }, [isReqSectionActive]);
+
+  useEffect(() => {
+    if (isUserSectionActive) setIsUserMenuOpen(true);
   }, [isUserSectionActive]);
 
-  // '회원 관리' 상위 메뉴 클릭 시: 접혀 있으면 폴딩을 풀고 하위 메뉴 오픈
+  // '문서 접수 · 발급' 상위 메뉴 클릭 시: 접혀 있으면 폴딩 해제 + 하위 메뉴 오픈
+  const handleReqGroupClick = () => {
+    if (isCollapsed) {
+      setIsCollapsed(false);
+      setIsReqMenuOpen(true);
+      if (!isReqSectionActive) {
+        setActiveMenu('req-active');
+      }
+      return;
+    }
+    setIsReqMenuOpen((prev) => !prev);
+  };
+
+  // '회원 관리' 상위 메뉴 클릭 시: 접혀 있으면 폴딩 해제 + 하위 메뉴 오픈
   const handleUserGroupClick = () => {
     if (isCollapsed) {
       setIsCollapsed(false);
@@ -51,13 +72,6 @@ export default function Sidebar({
       id: 'dashboard',
       label: '대시보드',
       icon: LayoutDashboard,
-      show: true,
-    },
-    {
-      id: 'requests',
-      label: isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령',
-      icon: FileSpreadsheet,
-      badge: pendingCount > 0 ? pendingCount : null,
       show: true,
     },
   ];
@@ -168,6 +182,91 @@ export default function Sidebar({
                 </button>
               );
             })}
+
+          {/* 공통: 문서 접수 · 발급 (클릭 시 폴딩 해제 + 하위 2개 메뉴 펼침) */}
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={handleReqGroupClick}
+              title={isCollapsed ? (isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령') : ''}
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                isReqSectionActive && isCollapsed
+                  ? 'bg-blue-600 text-white shadow-md'
+                  : isReqSectionActive
+                  ? 'bg-white/10 text-white'
+                  : 'text-blue-100/75 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-3 ${
+                  isCollapsed ? 'mx-auto relative' : ''
+                }`}
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                {!isCollapsed && (
+                  <span>{isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령'}</span>
+                )}
+                {isCollapsed && pendingCount > 0 && (
+                  <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-blue-400" />
+                )}
+              </div>
+
+              {!isCollapsed && (
+                <div className="flex items-center gap-1.5">
+                  {pendingCount > 0 && (
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-blue-500 text-white">
+                      {pendingCount}
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-blue-300/80 transition-transform duration-200 ${
+                      isReqMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </div>
+              )}
+            </button>
+
+            {/* 펼쳐진 상태에서만 노출되는 문서 하위 메뉴 2종 */}
+            {!isCollapsed && isReqMenuOpen && (
+              <div className="mt-1 ml-4 pl-3 border-l border-blue-800/70 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu('req-active')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    activeMenu === 'req-active'
+                      ? 'bg-blue-600 text-white font-bold shadow-sm'
+                      : 'text-blue-200/70 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <span>{isMaster ? '문서 접수 및 발급' : '문서 신청 및 진행'}</span>
+                  {pendingCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 text-[10px] font-extrabold rounded-full ${
+                        activeMenu === 'req-active'
+                          ? 'bg-white text-blue-700'
+                          : 'bg-blue-500 text-white'
+                      }`}
+                    >
+                      {pendingCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu('req-history')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    activeMenu === 'req-history'
+                      ? 'bg-blue-600 text-white font-bold shadow-sm'
+                      : 'text-blue-200/70 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <span>발급 내역</span>
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* MASTER 전용: 회원 관리 (클릭 시 폴딩 해제 + 하위 2개 메뉴 펼침) */}
           {isMaster && (
