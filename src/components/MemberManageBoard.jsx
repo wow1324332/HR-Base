@@ -109,7 +109,7 @@ export default function MemberManageBoard({ memberUsers }) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-extrabold text-[#0B1E3B]">
-              가입 회원 정보 관리
+              회원 정보 관리
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
               승인 완료된 사업장 담당자 계정의 소속, 이름, 아이디 및 비밀번호를 수정·관리합니다.
