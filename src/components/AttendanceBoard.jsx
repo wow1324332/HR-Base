@@ -218,8 +218,9 @@ export default function AttendanceBoard({
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-      {/* 보드 상단 블루 헤더 */}
-      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 space-y-3.5">
+{/* 보드 상단 블루 헤더 */}
+      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 space-y-4">
+        {/* 1단: 타이틀 & (MEMBER 전용) 근태 보고서 등록 버튼 */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
@@ -238,13 +239,58 @@ export default function AttendanceBoard({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* 귀속 연월 선택 필터 */}
-            <div className="relative">
+          {!isMaster && !isHistoryMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setReportMonth(getDefaultYearMonth());
+                setAnnualFile(null);
+                setAttendanceFile(null);
+                setMemo('');
+                setIsUploadOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0 self-start sm:self-auto"
+            >
+              <FileUp className="w-4 h-4" />
+              <span>근태 보고서 등록</span>
+            </button>
+          )}
+        </div>
+
+        {/* 2단: 좌측 사업장 선택 탭 + 우측 월 셀렉터 & 검색 필드 나란히 배치 */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-0.5">
+          {/* 좌측: MASTER는 사업장 선택 탭, MEMBER는 소속 사업장 고정 배지 */}
+          {isMaster ? (
+            <div className="flex flex-wrap bg-blue-950/10 p-1 rounded-xl text-xs font-bold w-fit gap-1">
+              {['ALL', ...BRANCH_LIST].map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() => setBranchFilter(b)}
+                  className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                    branchFilter === b
+                      ? 'bg-white text-[#0B1E3B] shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {b === 'ALL' ? '전체 사업장' : b}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/80 border border-blue-200/80 text-xs font-extrabold text-[#0B1E3B] w-fit">
+              <Building2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>{user.branch} 전용 내역</span>
+            </div>
+          )}
+
+          {/* 우측: 월 셀렉터 + 검색창 나란히 정렬 (높이 h-9 통일) */}
+          <div className="flex items-center gap-2 self-end lg:self-auto w-full sm:w-auto justify-end">
+            <div className="relative shrink-0">
               <select
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
-                className="pl-8 pr-3 py-2 text-xs font-extrabold text-[#0B1E3B] bg-white border border-blue-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+                className="h-9 pl-8 pr-7 text-xs font-extrabold text-[#0B1E3B] bg-white border border-blue-200/90 rounded-xl shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
               >
                 <option value="ALL">전체 보고월</option>
                 {availableMonths.map((ym) => (
@@ -253,62 +299,23 @@ export default function AttendanceBoard({
                   </option>
                 ))}
               </select>
-              <Calendar className="w-3.5 h-3.5 text-blue-600 absolute left-2.5 top-2.5 pointer-events-none" />
+              <Calendar className="w-3.5 h-3.5 text-blue-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
 
-            {/* 담당자 / 월 검색 */}
-            <div className="relative w-full sm:w-44">
+            <div className="relative flex-1 sm:w-48 sm:flex-initial">
               <input
                 type="text"
                 value={searchKeyword}
                 onChange={(e) => setSearchKeyword(e.target.value)}
                 placeholder="담당자 · 연월 검색"
-                className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-blue-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="h-9 w-full pl-8 pr-3 text-xs bg-white border border-blue-200/90 rounded-xl font-medium text-slate-900 placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
-              <Search className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
-
-            {/* MEMBER 전용: 근태 등록 버튼 */}
-            {!isMaster && !isHistoryMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  setReportMonth(getDefaultYearMonth());
-                  setAnnualFile(null);
-                  setAttendanceFile(null);
-                  setMemo('');
-                  setIsUploadOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
-              >
-                <FileUp className="w-4 h-4" />
-                <span>근태 보고서 등록</span>
-              </button>
-            )}
           </div>
         </div>
-
-        {/* MASTER 전용: 사업장별 필터 탭 */}
-        {isMaster && (
-          <div className="flex flex-wrap bg-blue-950/10 p-1 rounded-xl text-xs font-bold w-fit gap-1">
-            {['ALL', ...BRANCH_LIST].map((b) => (
-              <button
-                key={b}
-                type="button"
-                onClick={() => setBranchFilter(b)}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  branchFilter === b
-                    ? 'bg-white text-[#0B1E3B] shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {b === 'ALL' ? '전체 사업장' : b}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
-
+      
       {/* 보고 내역 리스트 (무테두리 진한 회색 카드 통일) */}
       <div className="p-5 space-y-3 min-h-[360px]">
         {visibleReports.length === 0 ? (
