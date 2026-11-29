@@ -443,7 +443,7 @@ import { ROLES } from '../constants';
             </div>
 
             {/* 본문 + 댓글 스크롤 영역 */}
-            <div className="bg-slate-100 p-5 space-y-4 overflow-y-auto flex-1">
+            <div className="custom-scrollbar bg-slate-100 p-5 space-y-4 overflow-y-auto flex-1">
               {/* 공지 본문 카드 */}
               <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-3">
                 <div className="pb-3 border-b border-slate-200 space-y-1.5">
@@ -500,7 +500,7 @@ import { ROLES } from '../constants';
                 </p>
 
                 {/* 댓글 리스트 */}
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                <div className="custom-scrollbar space-y-2 max-h-56 overflow-y-auto pr-1.5">
                   {comments.length === 0 ? (
                     <p className="text-xs text-slate-500 text-center py-4">
                       첫 번째 확인 댓글이나 문의사항을 남겨보세요.
@@ -644,7 +644,7 @@ import { ROLES } from '../constants';
 
             <form
               onSubmit={handleSaveNotice}
-              className="bg-slate-100 p-5 space-y-4 overflow-y-auto"
+              className="custom-scrollbar bg-slate-100 p-5   space-y-4 overflow-y-auto"
             >
               <div className="p-4 rounded-xl bg-slate-200/90 space-y-3.5">
                 {/* 공지 제목 (최대 40자 + 실시간 카운터) */}
