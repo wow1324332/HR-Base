@@ -16,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
+import { uploadFileToStorage } from '../utils/storageUpload';
 import { DOC_CATEGORIES, ROLES, BRANCH_LIST } from '../constants';
 
 const getThisYearMonth = () => {
@@ -297,6 +298,13 @@ export default function RamosAiPanel({
     setIsTyping(true);
 
     try {
+      let uploadedEvidence = null;
+      if (!isEmploymentCert && draft.evidenceFile?.rawFile) {
+        uploadedEvidence = await uploadFileToStorage(
+          draft.evidenceFile.rawFile,
+          `evidence_docs/${user.branch}`
+        );
+      }
       const cleanMemo = draft.memo === '없음' ? '' : (draft.memo || '').trim();
       const summaryPurpose = isEmploymentCert
         ? draft.purpose.trim()
@@ -324,8 +332,8 @@ export default function RamosAiPanel({
         dependentName: !isEmploymentCert ? draft.dependentName.trim() : '',
         dependentRrn: !isEmploymentCert ? draft.dependentRrn.trim() : '',
         dependentRelation: !isEmploymentCert ? draft.dependentRelation.trim() : '',
-        evidenceFileName: !isEmploymentCert && draft.evidenceFile ? draft.evidenceFile.name : null,
-        evidenceFileDataUrl: !isEmploymentCert && draft.evidenceFile ? draft.evidenceFile.dataUrl : null,
+        evidenceFileName: uploadedEvidence ? uploadedEvidence.name : null,
+        evidenceFileDataUrl: uploadedEvidence ? uploadedEvidence.url : null,
         memo: cleanMemo,
         requesterUid: user.uid,
         requesterName: user.name,
@@ -484,18 +492,56 @@ export default function RamosAiPanel({
     const file = e.target.files?.[0];
     if (!file || !intakeSession) return;
 
-    if (file.size > 500 * 1024) {
+    if (file.size > 20 * 1024 * 1024) {
       appendAssistantMsg({
-        text: '⚠️ 증빙 파일은 **500KB 이하**의 PDF 또는 이미지 파일로 첨부해 주세요.',
+        text: '⚠️ 증빙 파일은 **20MB 이하**의 PDF 또는 이미지 파일로 첨부해 주세요.',
         needFileUpload: true,
       });
       e.target.value = '';
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const fileObj = { name: file.name, dataUrl: reader.result };
+    const fileObj = { name: file.name, rawFile: file };
+    setMessages((prev) => [
+      ...prev,
+      { id: `u_file_${Date.now()}`, role: 'user', text: `📎 파일 첨부: ${file.name}` },
+    ]);
+
+    const nextDraft = {
+      ...intakeSession.draft,
+      evidenceFile: fileObj,
+    };
+    const nextStep = findNextMissingStep(intakeSession.docType, nextDraft);
+
+    if (nextStep) {
+      const qText =
+        typeof nextStep.question === 'function'
+          ? nextStep.question(nextDraft)
+          : nextStep.question;
+      setIntakeSession({
+        ...intakeSession,
+        draft: nextDraft,
+        currentStepKey: nextStep.key,
+        awaitingConfirm: false,
+      });
+      appendAssistantMsg({
+        text: `파일(${file.name})이 준비되었습니다!\n\n${qText}`,
+        quickReplies: nextStep.quickReplies || null,
+        canCancelIntake: true,
+      });
+    } else {
+      setIntakeSession({
+        ...intakeSession,
+        draft: nextDraft,
+        currentStepKey: null,
+        awaitingConfirm: true,
+      });
+      appendAssistantMsg({
+        text: buildConfirmSummary(intakeSession.docType, nextDraft),
+        confirmIntake: true,
+      });
+    }
+    e.target.value = '';
       setMessages((prev) => [
         ...prev,
         { id: `u_file_${Date.now()}`, role: 'user', text: `📎 파일 첨부: ${file.name}` },
@@ -571,55 +617,44 @@ export default function RamosAiPanel({
     }
   };
 
-  // [MASTER 전용] 채팅창에서 발급 문서 파일 선택 시 처리
+  // [MASTER 전용] 채팅창에서 발급 문서 파일 선택 시 처리 (Storage 직행 · 20MB 지원)
   const handleMasterChatFileSelect = (e) => {
     const selected = Array.from(e.target.files || []);
     if (selected.length === 0 || !issueSession) return;
 
-    const totalSize = selected.reduce((acc, f) => acc + f.size, 0);
-    if (totalSize > 650 * 1024) {
+    const oversized = selected.find((f) => f.size > 20 * 1024 * 1024);
+    if (oversized) {
       appendAssistantMsg({
-        text: '⚠️ 첨부 파일 합계 용량은 **650KB 이하**로 선택해 주세요.',
+        text: `⚠️ **${oversized.name}** 파일이 20MB를 초과합니다. 20MB 이하 파일을 선택해 주세요.`,
         needMasterIssueFile: true,
       });
       e.target.value = '';
       return;
     }
 
-    Promise.all(
-      selected.map(
-        (file) =>
-          new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve({ name: file.name, dataUrl: reader.result });
-            reader.readAsDataURL(file);
-          })
-      )
-    ).then((loaded) => {
-      const mergedFiles = [...issueSession.files, ...loaded];
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `u_mfile_${Date.now()}`,
-          role: 'user',
-          text: `📎 발급 파일 첨부: ${loaded.map((f) => f.name).join(', ')}`,
-        },
-      ]);
-      setIssueSession((prev) => (prev ? { ...prev, files: mergedFiles } : null));
+    const mergedFiles = [...issueSession.files, ...selected];
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `u_mfile_${Date.now()}`,
+        role: 'user',
+        text: `📎 발급 파일 선택: ${selected.map((f) => f.name).join(', ')}`,
+      },
+    ]);
+    setIssueSession((prev) => (prev ? { ...prev, files: mergedFiles } : null));
 
-      appendAssistantMsg({
-        text:
-          `첨부 완료 (${mergedFiles.length}개): **${mergedFiles.map((f) => f.name).join(', ')}**\n\n` +
-          `아래 **[발급 완료 및 회신하기]** 버튼을 누르거나, 사업장에 전달할 코멘트를 채팅창에 입력하면 즉시 발급 처리가 완료됩니다!`,
-        needMasterIssueFile: true,
-        canConfirmMasterIssue: true,
-      });
+    appendAssistantMsg({
+      text:
+        `파일 준비 완료 (${mergedFiles.length}개): **${mergedFiles.map((f) => f.name).join(', ')}**\n\n` +
+        `아래 **[발급 완료 및 회신하기]** 버튼을 누르거나 코멘트를 입력하면 Storage에 업로드 후 즉시 회신됩니다!`,
+      needMasterIssueFile: true,
+      canConfirmMasterIssue: true,
     });
 
     e.target.value = '';
   };
 
-  // [MASTER 전용] Firestore 'hr_requests' 상태를 COMPLETED로 최종 업데이트
+  // [MASTER 전용] Firebase Storage에 파일 업로드 후 Firestore 완료 처리
   const completeMasterIssue = async (customComment = '') => {
     if (!issueSession?.targetReq || issueSession.processing) return;
     const { targetReq, files } = issueSession;
@@ -627,7 +662,7 @@ export default function RamosAiPanel({
 
     if (isEmpCert && files.length === 0) {
       appendAssistantMsg({
-        text: '재직증명서는 발급 파일을 최소 1개 이상 먼저 첨부해 주세요!',
+        text: '재직증명서는 발급 파일을 최소 1개 이상 먼저 선택해 주세요!',
         needMasterIssueFile: true,
       });
       return;
@@ -637,11 +672,19 @@ export default function RamosAiPanel({
     setIsTyping(true);
 
     try {
+      // 선택된 파일들을 Firebase Storage에 병렬 업로드
+      const uploadedFiles = await Promise.all(
+        files.map((file) =>
+          uploadFileToStorage(file, `issued_docs/${targetReq.id}`)
+        )
+      );
+
+      // Firestore에는 가벼운 다운로드 URL 메타데이터만 저장!
       await updateDoc(doc(db, 'hr_requests', targetReq.id), {
         status: 'COMPLETED',
-        issuedFiles: files,
-        fileName: files[0]?.name || null,
-        fileDataUrl: files[0]?.dataUrl || null,
+        issuedFiles: uploadedFiles,
+        fileName: uploadedFiles[0]?.name || null,
+        fileDataUrl: uploadedFiles[0]?.url || null,
         masterComment:
           customComment.trim() ||
           (isEmpCert
@@ -655,17 +698,17 @@ export default function RamosAiPanel({
       setIsTyping(false);
 
       appendAssistantMsg({
-        text: `✅ **[${targetReq.branch}] ${targetReq.targetName}** 님의 **${targetReq.docType}** 발급·회신 처리가 완료되었습니다!`,
+        text: `✅ **[${targetReq.branch}] ${targetReq.targetName}** 님의 **${targetReq.docType}** 파일 업로드 및 발급 처리가 완료되었습니다!`,
         navButtons: [
           { label: '발급 완료 내역 확인', onClick: () => onNavigate('req-history') },
         ],
       });
     } catch (err) {
-      console.error(err);
+      console.error('Storage 발급 업로드 오류:', err);
       setIsTyping(false);
       setIssueSession((prev) => (prev ? { ...prev, processing: false } : null));
       appendAssistantMsg({
-        text: '⚠️ 발급 완료 저장 중 오류가 발생했습니다. 파일 용량을 확인해 주세요.',
+        text: '⚠️ Storage 파일 업로드 중 오류가 발생했습니다. Firebase Storage 규칙(Rules) 권한을 확인해 주세요.',
       });
     }
   };
