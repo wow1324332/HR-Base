@@ -1,5 +1,5 @@
 // src/components/AttendanceBoard.jsx
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   collection,
   addDoc,
@@ -21,6 +21,8 @@ import {
   X,
   Search,
   Calendar,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
 import { ROLES, BRANCH_LIST } from '../constants';
@@ -40,8 +42,21 @@ export default function AttendanceBoard({
 
   // 상단 필터 상태 (귀속 연월 / 사업장 / 검색어)
   const [monthFilter, setMonthFilter] = useState('ALL');
+  const [isMonthMenuOpen, setIsMonthMenuOpen] = useState(false);
+  const monthDropdownRef = useRef(null);
   const [branchFilter, setBranchFilter] = useState('ALL');
   const [searchKeyword, setSearchKeyword] = useState('');
+
+  // 월 셀렉터 바깥 영역 클릭 시 드롭다운 자동 닫기
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (monthDropdownRef.current && !monthDropdownRef.current.contains(e.target)) {
+        setIsMonthMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // [MEMBER 전용] 근태 보고서 등록 모달 상태
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -286,20 +301,58 @@ export default function AttendanceBoard({
 
           {/* 우측: 월 셀렉터 + 검색창 나란히 정렬 (높이 h-9 통일) */}
           <div className="flex items-center gap-2 self-end lg:self-auto w-full sm:w-auto justify-end">
-            <div className="relative shrink-0">
-              <select
-                value={monthFilter}
-                onChange={(e) => setMonthFilter(e.target.value)}
-                className="h-9 pl-8 pr-7 text-xs font-extrabold text-[#0B1E3B] bg-white border border-blue-200/90 rounded-xl shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+           <div ref={monthDropdownRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsMonthMenuOpen((prev) => !prev)}
+                className={`h-9 pl-3 pr-3 bg-white border rounded-xl text-xs font-extrabold text-[#0B1E3B] shadow-sm flex items-center gap-2.5 transition cursor-pointer ${
+                  isMonthMenuOpen
+                    ? 'border-blue-600 ring-2 ring-blue-600/20'
+                    : 'border-blue-200/90 hover:border-blue-400'
+                }`}
               >
-                <option value="ALL">전체 보고월</option>
-                {availableMonths.map((ym) => (
-                  <option key={ym} value={ym}>
-                    {formatMonthLabel(ym)}
-                  </option>
-                ))}
-              </select>
-              <Calendar className="w-3.5 h-3.5 text-blue-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>
+                  {monthFilter === 'ALL' ? '전체 보고월' : formatMonthLabel(monthFilter)}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 ml-0.5 transition-transform duration-200 ${
+                    isMonthMenuOpen ? 'rotate-180 text-blue-600' : ''
+                  }`}
+                />
+              </button>
+
+              {/* 커스텀 드롭다운 팝오버 메뉴 */}
+              {isMonthMenuOpen && (
+                <div className="absolute right-0 mt-1.5 w-44 bg-[#0B1E3B] rounded-xl shadow-xl overflow-hidden z-30 border border-[#16315c]">
+                  <div className="px-3 py-2 text-[10px] font-extrabold text-blue-200/80 border-b border-white/10">
+                    조회할 보고월 선택
+                  </div>
+                  <div className="custom-scrollbar bg-white p-1.5 max-h-56 overflow-y-auto space-y-0.5">
+                    {['ALL', ...availableMonths].map((ym) => {
+                      const isSelected = monthFilter === ym;
+                      return (
+                        <button
+                          key={ym}
+                          type="button"
+                          onClick={() => {
+                            setMonthFilter(ym);
+                            setIsMonthMenuOpen(false);
+                          }}
+                          className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-blue-600 text-white font-extrabold shadow-xs'
+                              : 'text-slate-700 font-semibold hover:bg-blue-50 hover:text-[#0B1E3B]'
+                          }`}
+                        >
+                          <span>{ym === 'ALL' ? '전체 보고월' : formatMonthLabel(ym)}</span>
+                          {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="relative flex-1 sm:w-48 sm:flex-initial">
