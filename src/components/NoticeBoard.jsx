@@ -11,6 +11,7 @@ import {
   orderBy,
   serverTimestamp,
   increment,
+  arrayUnion,
 } from 'firebase/firestore';
 import {
   Megaphone,
@@ -29,10 +30,10 @@ import {
 import { db } from '../firebaseConfig';
 import { ROLES } from '../constants';
 
-export default function NoticeBoard({ user }) {
+  export default function NoticeBoard({ user, notices = [] }) {
   const isMaster = user.role === ROLES.MASTER;
+  const myKey = isMaster ? 'MASTER' : user.empNo || user.uid;
 
-  const [notices, setNotices] = useState([]);
   const [searchKeyword, setSearchKeyword] = useState('');
 
   // 공지 상세 열람 모달 & 댓글 상태
@@ -53,28 +54,28 @@ export default function NoticeBoard({ user }) {
   const fileInputRef = useRef(null);
   const [savingNotice, setSavingNotice] = useState(false);
 
-  // 1. 공지사항 목록 실시간 구독 (상단 고정 우선 -> 최신순 정렬)
+// 1. 상위(App.jsx)에서 내려온 실시간 공지 목록과 열려 있는 상세 모달 동기화
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'hr_notices'), (snap) => {
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => {
-          if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
-            return a.isPinned ? -1 : 1;
-          }
-          return (b.createdAtClient || 0) - (a.createdAtClient || 0);
-        });
-      setNotices(list);
-
-      // 열려 있는 상세 모달 데이터 최신화 동기화
-      setDetailNotice((prev) => {
-        if (!prev) return null;
-        return list.find((item) => item.id === prev.id) || null;
-      });
+    setDetailNotice((prev) => {
+      if (!prev) return null;
+      return notices.find((item) => item.id === prev.id) || null;
     });
+  }, [notices]);
 
-    return () => unsubscribe();
-  }, []);
+  // 공지 클릭 시 상세 모달 오픈 + 안 읽은 공지면 즉시 읽음(readBy) 기록
+  const handleOpenNotice = async (notice) => {
+    setDetailNotice(notice);
+    const isRead = Array.isArray(notice.readBy) && notice.readBy.includes(myKey);
+    if (!isRead && myKey) {
+      try {
+        await updateDoc(doc(db, 'hr_notices', notice.id), {
+          readBy: arrayUnion(myKey),
+        });
+      } catch (err) {
+        console.error('공지 읽음 처리 오류:', err);
+      }
+    }
+  };
 
   // 2. 선택된 공지사항의 실시간 댓글 구독
   useEffect(() => {
@@ -167,6 +168,7 @@ export default function NoticeBoard({ user }) {
           content: trimmedContent,
           isPinned: form.isPinned,
           attachments: attachedFiles,
+          readBy: ['MASTER'],
           authorName: user.name,
           authorBranch: user.branch,
           commentCount: 0,
@@ -326,31 +328,41 @@ export default function NoticeBoard({ user }) {
             </p>
           </div>
         ) : (
-          visibleNotices.map((notice) => (
-            <div
-              key={notice.id}
-              onClick={() => setDetailNotice(notice)}
-              className={`p-4 rounded-xl transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group ${
-                notice.isPinned
-                  ? 'bg-blue-100/80 hover:bg-blue-200/70'
-                  : 'bg-slate-200/75 hover:bg-slate-300/70'
-              }`}
-            >
-              {/* 좌측 공지 제목 및 배지 */}
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                {notice.isPinned ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#0B1E3B] text-white">
-                    <Pin className="w-3 h-3 text-blue-300" /> 필독 공지
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-white text-slate-700">
-                    일반 공지
-                  </span>
-                )}
+          visibleNotices.map((notice) => {
+            const isUnread =
+              !Array.isArray(notice.readBy) || !notice.readBy.includes(myKey);
 
-                <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition truncate">
-                  {notice.title}
-                </span>
+            return (
+              <div
+                key={notice.id}
+                onClick={() => handleOpenNotice(notice)}
+                className={`p-4 rounded-xl transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group ${
+                  notice.isPinned
+                    ? 'bg-blue-100/80 hover:bg-blue-200/70'
+                    : 'bg-slate-200/75 hover:bg-slate-300/70'
+                }`}
+              >
+                {/* 좌측 공지 제목 및 배지 */}
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  {notice.isPinned ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#0B1E3B] text-white">
+                      <Pin className="w-3 h-3 text-blue-300" /> 필독 공지
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-white text-slate-700">
+                      일반 공지
+                    </span>
+                  )}
+
+                  {isUnread && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold tracking-tight shrink-0">
+                      NEW
+                    </span>
+                  )}
+
+                  <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition truncate">
+                    {notice.title}
+                  </span>
 
                 {notice.attachments?.length > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-white text-[10px] font-extrabold shrink-0">
@@ -398,7 +410,8 @@ export default function NoticeBoard({ user }) {
                 )}
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 
