@@ -130,7 +130,7 @@ export default function UserApprovalBoard({ memberUsers }) {
             return (
               <div
                 key={item.id}
-                className="p-4 rounded-xl bg-slate-50/90 hover:bg-slate-100/80 border border-slate-200/80 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-200 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 {/* 좌측 신청 계정 정보 */}
                 <div className="space-y-1.5">
