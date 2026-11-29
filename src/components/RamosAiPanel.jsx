@@ -545,24 +545,68 @@ export default function RamosAiPanel({
     );
     const thisYm = getThisYearMonth();
 
-    // 1. 서류 신규 접수·신청·발급 요청 시 모달 없이 대화형 접수 세션 최우선 시작!
+    // 1. 서류 신규 접수·신청 요청 감지 (단, "어떤 발급건이야?" 같은 질문·조회 문장은 철저히 제외!)
     const isOtherMenuTopic =
       q.includes('근태') || q.includes('연차') || q.includes('공지') || q.includes('가입');
-    const hasActionIntent =
-      q.includes('접수') ||
-      q.includes('신청') ||
-      q.includes('발급') ||
-      q.includes('요청') ||
-      q.includes('등재') ||
-      q.includes('새로');
-    const isHistoryLookup =
-      (q.includes('현황') || q.includes('내역') || q.includes('조회') || q.includes('찾아')) &&
-      !q.includes('새로') &&
-      !q.includes('접수');
-    const hasDocKeyword =
-      q.includes('재직') || q.includes('피부양자') || q.includes('원천징수') || q.includes('증명서');
 
-    if (!isOtherMenuTopic && (hasDocKeyword || hasActionIntent) && !isHistoryLookup) {
+    // 질문/확인 의도 판별 ("어떤", "무슨", "뭐", "누구", "몇", "발급건", "신청건", "?" 등)
+    const isQuestionOrLookup =
+      q.includes('?') ||
+      q.includes('어떤') ||
+      q.includes('무슨') ||
+      q.includes('뭐') ||
+      q.includes('누구') ||
+      q.includes('어느') ||
+      q.includes('몇') ||
+      q.includes('알려') ||
+      q.includes('보여') ||
+      q.includes('확인') ||
+      q.includes('현황') ||
+      q.includes('내역') ||
+      q.includes('조회') ||
+      q.includes('찾아') ||
+      q.includes('목록') ||
+      q.includes('리스트') ||
+      q.includes('발급건') ||
+      q.includes('신청건') ||
+      q.includes('접수건') ||
+      q.includes('대기건') ||
+      q.endsWith('야') ||
+      q.endsWith('가요') ||
+      q.endsWith('나요') ||
+      q.endsWith('어');
+
+    // 명확한 실행 명령 의도 ("해줘", "할래", "할게", "부탁", "시작", "새로" 등)
+    const hasExplicitCommand =
+      q.includes('해줘') ||
+      q.includes('해주세요') ||
+      q.includes('해 줘') ||
+      q.includes('할래') ||
+      q.includes('할게') ||
+      q.includes('부탁') ||
+      q.includes('새로') ||
+      q.includes('신규') ||
+      q.includes('작성') ||
+      q.includes('시작');
+
+    const hasDocTopic =
+      q.includes('재직') ||
+      q.includes('피부양자') ||
+      q.includes('원천징수') ||
+      q.includes('증명서') ||
+      q.includes('서류') ||
+      q.includes('문서');
+
+    const hasIntakeWord =
+      q.includes('접수') || q.includes('신청') || q.includes('발급') || q.includes('등재');
+
+    // 질문형이 아니면서 + 문서/접수 키워드와 실행 의도가 함께 있을 때만 대화형 접수 시작!
+    if (
+      !isOtherMenuTopic &&
+      !isQuestionOrLookup &&
+      ((hasDocTopic && (hasIntakeWord || hasExplicitCommand)) ||
+        (hasIntakeWord && hasExplicitCommand))
+    ) {
       const { docType, draft: rawDraft } = extractInitialDraft(q);
       const draft = { ...rawDraft, isMasterIntake: isMaster };
       const firstStep = findNextMissingStep(docType, draft);
@@ -663,6 +707,50 @@ export default function RamosAiPanel({
             : '현재 등록된 공지사항이 없습니다.',
         navButtons: [
           { label: '공지사항 보러가기', onClick: () => onNavigate('notices') },
+        ],
+      });
+      return;
+    }
+
+    // 3-2. "어떤 문서 발급건이야?", "문서 대기 목록 알려줘" 등 문서 건별 상세 질문 응답
+    if (
+      isQuestionOrLookup &&
+      (hasDocTopic || q.includes('발급') || q.includes('신청') || q.includes('접수'))
+    ) {
+      if (pendingDocs.length === 0) {
+        appendAssistantMsg({
+          text: isMaster
+            ? '현재 본사에 대기 중인 문서 발급 요청 건이 없습니다.'
+            : `현재 ${user.branch}에서 발급 대기 중인 문서 신청 건이 없습니다.`,
+          navButtons: [
+            { label: '발급 완료 내역 보기', onClick: () => onNavigate('req-history') },
+          ],
+        });
+        return;
+      }
+
+      const detailLines = pendingDocs.slice(0, 5).map((r, idx) => {
+        const extra =
+          r.docType === DOC_CATEGORIES[0]
+            ? `${r.purpose || '용도 미기재'} · ${r.quantity || 1}부${
+                r.needWithholding ? ' (+원천징수)' : ''
+              }`
+            : `피부양자: ${r.dependentName || '-'} (${r.dependentRelation || '-'})`;
+        return `${idx + 1}. **[${r.branch}] ${r.targetName}** (${r.position || r.department || '임직원'})\n   └ ${r.docType} (${extra})`;
+      });
+
+      const moreText =
+        pendingDocs.length > 5 ? `\n\n외 ${pendingDocs.length - 5}건이 더 있습니다.` : '';
+
+      appendAssistantMsg({
+        text: `📄 현재 처리 대기 중인 문서 **총 ${pendingDocs.length}건**의 상세 내역입니다.\n\n${detailLines.join(
+          '\n\n'
+        )}${moreText}`,
+        navButtons: [
+          {
+            label: isMaster ? '문서 발급 처리하러 가기' : '신청 현황 보드로 이동',
+            onClick: () => onNavigate('req-active'),
+          },
         ],
       });
       return;
