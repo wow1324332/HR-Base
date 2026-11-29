@@ -1,5 +1,6 @@
 // src/components/RamosAiPanel.jsx
 import React, { useState, useRef, useEffect } from 'react';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import {
   Sparkles,
   Send,
@@ -10,13 +11,98 @@ import {
   ClipboardList,
   CalendarCheck2,
   Megaphone,
+  Paperclip,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
+import { db } from '../firebaseConfig';
 import { DOC_CATEGORIES, ROLES, BRANCH_LIST } from '../constants';
 
 const getThisYearMonth = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
+
+// 날짜 입력 정규화 헬퍼 (예: "19900512", "1990.5.12", "1990/05/12" -> "1990-05-12")
+const normalizeDateInput = (raw) => {
+  const cleaned = raw.trim().replace(/[./\s년월]/g, '-').replace(/일/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  if (/^\d{8}$/.test(cleaned)) {
+    return `${cleaned.slice(0, 4)}-${cleaned.slice(4, 6)}-${cleaned.slice(6, 8)}`;
+  }
+  const parts = cleaned.split('-');
+  if (parts.length === 3 && parts[0].length === 4) {
+    const y = parts[0];
+    const m = parts[1].padStart(2, '0');
+    const d = parts[2].padStart(2, '0');
+    const numM = Number(m);
+    const numD = Number(d);
+    if (numM >= 1 && numM <= 12 && numD >= 1 && numD <= 31) {
+      return `${y}-${m}-${d}`;
+    }
+  }
+  return null;
+};
+
+// 서류 종류별 질문 스텝 정의
+const EMPLOYMENT_STEPS = [
+  { key: 'targetName', question: '발급 대상 임직원의 **성명**을 알려주세요.' },
+  { key: 'targetEmpNo', question: (d) => `${d.targetName} 님의 **사번**을 입력해 주세요.` },
+  { key: 'department', question: (d) => `${d.targetName} 님의 **소속 부서**는 어디인가요?` },
+  { key: 'position', question: (d) => `${d.targetName} 님의 **직위**(예: 사원, 대리, 과장)를 알려주세요.` },
+  { key: 'joinDate', question: '임직원의 **입사일자**를 알려주세요. (예: 2022-03-02 또는 20220302)', type: 'date' },
+  { key: 'birthDate', question: '임직원의 **생년월일**을 알려주세요. (예: 1992-07-15 또는 19920715)', type: 'date' },
+  { key: 'purpose', question: '재직증명서의 **사용 용도**는 무엇인가요? (예: 은행 제출용, 관공서 제출용)' },
+  { key: 'quantity', question: '발급 **신청 수량(부)**을 숫자로 알려주세요. (기본 1부)', type: 'number' },
+  {
+    key: 'needWithholding',
+    question: '**원천징수영수증**도 함께 발급 신청하시겠어요? (네 / 아니오)',
+    type: 'boolean',
+    quickReplies: ['네, 함께 신청할게요', '아니오, 괜찮습니다'],
+  },
+  {
+    key: 'withholdingYear',
+    condition: (d) => d.needWithholding === true,
+    question: '원천징수영수증 **발급 대상 귀속연도**를 알려주세요. (예: 2025)',
+  },
+  {
+    key: 'withholdingQty',
+    condition: (d) => d.needWithholding === true,
+    question: '원천징수영수증 **신청 수량(부)**을 알려주세요. (예: 1)',
+    type: 'number',
+  },
+  {
+    key: 'memo',
+    question: '본사에 전달할 **추가 메모**가 있다면 적어주세요. (없으면 "없음" 입력)',
+    quickReplies: ['없음'],
+  },
+];
+
+const DEPENDENT_STEPS = [
+  { key: 'targetName', question: '신청 임직원 본인의 **성명**을 알려주세요.' },
+  { key: 'targetEmpNo', question: (d) => `${d.targetName} 님의 **사번**을 입력해 주세요.` },
+  { key: 'department', question: (d) => `${d.targetName} 님의 **소속 부서**는 어디인가요?` },
+  { key: 'joinDate', question: '임직원의 **입사일자**를 알려주세요. (예: 2021-05-10 또는 20210510)', type: 'date' },
+  { key: 'dependentName', question: '새로 등재할 **피부양자의 성명**을 알려주세요.' },
+  {
+    key: 'dependentRelation',
+    question: (d) => `${d.dependentName} 님은 임직원과 어떤 **관계**인가요? (예: 배우자, 자녀, 부, 모)`,
+    quickReplies: ['배우자', '자녀', '부', '모'],
+  },
+  {
+    key: 'dependentRrn',
+    question: '피부양자의 **주민등록번호**를 하이픈(-) 포함하여 입력해 주세요.',
+  },
+  {
+    key: 'evidenceFile',
+    question: '필수 증빙 서류인 **가족관계증명서(상세)** 파일을 아래 버튼으로 첨부해 주세요. (500KB 이하)',
+    type: 'file',
+  },
+  {
+    key: 'memo',
+    question: '본사에 전달할 **추가 메모**가 있다면 적어주세요. (없으면 "없음" 입력)',
+    quickReplies: ['없음'],
+  },
+];
 
 export default function RamosAiPanel({
   user,
@@ -25,7 +111,6 @@ export default function RamosAiPanel({
   scopedAttendance = [],
   pendingUserCount = 0,
   onNavigate,
-  onOpenRequestModal,
 }) {
   const isMaster = user.role === ROLES.MASTER;
   const myReadKey = isMaster ? 'MASTER' : user.empNo || user.uid;
@@ -34,18 +119,16 @@ export default function RamosAiPanel({
     id: 'welcome',
     role: 'assistant',
     text: isMaster
-      ? `안녕하세요, ${user.name} 총괄님! 실시간 인사 현황 브리핑이나 미제출 사업장 조회, 메뉴 빠른 이동을 도와드릴까요?`
-      : `안녕하세요, ${user.branch} ${user.name}님! 자연어 한 줄로 서류 신청 양식을 자동 작성하거나 진행 현황을 바로 확인해 드립니다.`,
+      ? `안녕하세요, ${user.name} 총괄님! 실시간 인사 현황 브리핑이나 미제출 사업장 조회, 임직원 신청 이력 검색을 도와드릴까요?`
+      : `안녕하세요, ${user.branch} ${user.name}님! 서류 발급이 필요하시면 "홍진의 님의 재직증명서 발급해줘"처럼 말씀해 주세요. 제가 필요한 정보를 하나씩 여쭤보고 접수까지 직접 완료해 드립니다!`,
     actions: isMaster
       ? [
           { label: '오늘 대기 건 통합 브리핑', prompt: '오늘 대기 건 브리핑해줘' },
           { label: '이번 달 근태 미제출 지사 확인', prompt: '이번 달 근태 미제출 지사 알려줘' },
         ]
       : [
-          {
-            label: '재직증명서 자동 신청 예시',
-            prompt: '김민정 대리 은행 제출용 재직증명서 2부 신청해줘',
-          },
+          { label: '재직증명서 대화형 접수 시작', prompt: '재직증명서 발급 신청해줘' },
+          { label: '피부양자 등재 대화형 접수 시작', prompt: '건강보험 피부양자 등재 신청해줘' },
           { label: '내 지사 진행 현황 요약', prompt: '현재 진행 현황 요약해줘' },
         ],
   });
@@ -53,83 +136,393 @@ export default function RamosAiPanel({
   const [messages, setMessages] = useState([getWelcomeMessage()]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+
+  // 대화형 문서 접수 세션 상태 (null이면 일반 대화 모드)
+  // { docType, draft: {}, currentStepKey, awaitingConfirm: false, submitting: false }
+  const [intakeSession, setIntakeSession] = useState(null);
+
   const bottomRef = useRef(null);
+  const chatFileInputRef = useRef(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isTyping]);
+  }, [messages, isTyping, intakeSession]);
 
-  // 계정 전환 시 초기 인사말 리셋
+  // 계정 전환 시 대화 및 진행 중인 접수 세션 초기화
   useEffect(() => {
+    setIntakeSession(null);
     setMessages([getWelcomeMessage()]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.uid, user.empNo, user.role]);
 
-  // 자연어에서 문서 신청 정보 스마트 추출 (MEMBER 전용)
-  const parseDocRequestFromText = (rawText) => {
-    const isDependent =
-      rawText.includes('피부양자') ||
-      rawText.includes('건강보험') ||
-      rawText.includes('가족');
+  const appendAssistantMsg = (msgObj) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        role: 'assistant',
+        ...msgObj,
+      },
+    ]);
+  };
 
+  // 첫 문장에서 이미 언급된 정보 추출 (추출된 값은 다시 묻지 않고 건너뜀!)
+  const extractInitialDraft = (rawText) => {
+    const isDependent =
+      rawText.includes('피부양자') || rawText.includes('건강보험');
     const docType = isDependent ? DOC_CATEGORIES[1] : DOC_CATEGORIES[0];
 
-    // 수량 추출 (예: "2부", "3장", "2매")
-    const qtyMatch = rawText.match(/(\d+)\s*(부|장|매)/);
-    const quantity = qtyMatch ? Math.min(Math.max(Number(qtyMatch[1]), 1), 20) : 1;
+    const draft = {};
 
     // 직위 추출
-    const positions = ['사원', '주임', '대리', '과장', '차장', '부장', '팀장', '반장', '소장'];
-    const foundPos = positions.find((p) => rawText.includes(p)) || '';
+    const positions = ['사원', '주임', '대리', '과장', '차장', '부장', '팀장', '반장', '소장', '이사'];
+    const foundPos = positions.find((p) => rawText.includes(p));
+    if (foundPos && !isDependent) draft.position = foundPos;
 
-    // 용도 추출 (예: "은행 제출용", "금융기관 제출용", "관공서 제출용", "대출용")
-    let purpose = '';
-    const purposeMatch = rawText.match(
-      /([가-힣A-Za-z0-9]+\s*(?:제출용|제출|증빙용|신청용|대출용|비자용))/
-    );
-    if (purposeMatch) {
-      purpose = purposeMatch[1].trim();
-    } else if (rawText.includes('은행') || rawText.includes('대출')) {
-      purpose = '금융기관 제출용';
-    } else if (rawText.includes('관공서') || rawText.includes('법원')) {
-      purpose = '관공서 제출용';
-    }
-
-    // 이름 추출 (예: "김민정님의", "김민정 대리", "이철수 사원")
-    let targetName = '';
-    const nameWithHonorific = rawText.match(/([가-힣]{2,4})(?:님|씨|의|\s+(?:사원|주임|대리|과장|차장|부장|팀장|반장))/);
-    if (nameWithHonorific) {
-      const candidate = nameWithHonorific[1];
-      const stopWords = ['재직증명', '피부양자', '건강보험', '원천징수', '은행제출', '금융기관'];
-      if (!stopWords.some((w) => candidate.includes(w))) {
-        targetName = candidate;
+    // 이름 추출 (예: "홍진의 님의", "홍진의님", "홍진의 대리", "김민정 사원")
+    const namePatterns = [
+      /([가-힣]{2,4})\s*(?:님|씨)(?:의|\s|$)/,
+      /([가-힣]{2,4})\s*(?:사원|주임|대리|과장|차장|부장|팀장|반장|소장|이사)/,
+      /([가-힣]{2,4})의\s*(?:재직|피부양자|건강보험)/,
+    ];
+    const stopWords = ['재직증명', '피부양자', '건강보험', '원천징수', '은행제출', '금융기관', '관공서'];
+    for (const regex of namePatterns) {
+      const m = rawText.match(regex);
+      if (m && m[1] && !stopWords.some((w) => m[1].includes(w))) {
+        draft.targetName = m[1];
+        break;
       }
     }
 
-    // 원천징수 동시 신청 여부
-    const needWithholding =
-      rawText.includes('원천징수') || rawText.includes('영수증');
+    if (!isDependent) {
+      // 수량 추출 ("2부", "3통", "2장")
+      const qtyMatch = rawText.match(/(\d+)\s*(?:부|통|장|매)/);
+      if (qtyMatch) {
+        draft.quantity = Math.min(Math.max(Number(qtyMatch[1]), 1), 20);
+      }
 
-    // 피부양자 관계 추출
-    const relations = ['배우자', '자녀', '아들', '딸', '부', '모', '부모'];
-    const dependentRelation = relations.find((r) => rawText.includes(r)) || '';
+      // 용도 추출
+      const purposeMatch = rawText.match(
+        /([가-힣A-Za-z0-9]+\s*(?:제출용|증빙용|대출용|비자용))/
+      );
+      if (purposeMatch) {
+        draft.purpose = purposeMatch[1].trim();
+      } else if (rawText.includes('은행')) {
+        draft.purpose = '은행 제출용';
+      } else if (rawText.includes('관공서') || rawText.includes('법원')) {
+        draft.purpose = '관공서 제출용';
+      }
 
-    return {
-      docType,
-      targetName,
-      position: foundPos,
-      purpose,
-      quantity,
-      needWithholding,
-      dependentRelation,
-    };
+      // 원천징수 동시 언급 시
+      if (rawText.includes('원천징수')) {
+        draft.needWithholding = true;
+      }
+    } else {
+      const relations = ['배우자', '자녀', '부', '모'];
+      const rel = relations.find((r) => rawText.includes(r));
+      if (rel) draft.dependentRelation = rel;
+    }
+
+    return { docType, draft };
   };
 
-  // 사용자 질문 분석 및 응답 생성 엔진
-  const buildAssistantReply = (queryText) => {
-    const q = queryText.trim();
-    const lower = q.toLowerCase();
+  // 현재 draft 상태에서 아직 채워지지 않은 다음 질문 스텝 찾기
+  const findNextMissingStep = (docType, draft) => {
+    const steps = docType === DOC_CATEGORIES[0] ? EMPLOYMENT_STEPS : DEPENDENT_STEPS;
+    for (const step of steps) {
+      if (step.condition && !step.condition(draft)) continue;
+      const val = draft[step.key];
+      if (val === undefined || val === null || val === '') {
+        return step;
+      }
+    }
+    return null;
+  };
 
+  // 최종 확인 요약 텍스트 생성
+  const buildConfirmSummary = (docType, draft) => {
+    if (docType === DOC_CATEGORIES[0]) {
+      return (
+        `모든 정보가 준비되었습니다! 아래 내용으로 본사에 접수할까요?\n\n` +
+        `• 서류: ${docType}\n` +
+        `• 대상자: ${draft.targetName} (${draft.targetEmpNo}) · ${draft.department} / ${draft.position}\n` +
+        `• 입사일 / 생년월일: ${draft.joinDate} / ${draft.birthDate}\n` +
+        `• 용도 / 수량: ${draft.purpose} (${draft.quantity}부)\n` +
+        `• 원천징수 동시신청: ${
+          draft.needWithholding
+            ? `신청함 (${draft.withholdingYear}년 · ${draft.withholdingQty}부)`
+            : '미신청'
+        }\n` +
+        `• 전달 메모: ${draft.memo === '없음' ? '-' : draft.memo}`
+      );
+    }
+    return (
+      `모든 정보가 준비되었습니다! 아래 내용으로 본사에 접수할까요?\n\n` +
+      `• 서류: ${docType}\n` +
+      `• 신청 임직원: ${draft.targetName} (${draft.targetEmpNo}) · ${draft.department}\n` +
+      `• 입사일자: ${draft.joinDate}\n` +
+      `• 등재 피부양자: ${draft.dependentName} (${draft.dependentRelation})\n` +
+      `• 증빙 첨부: ${draft.evidenceFile?.name || '첨부 완료'}\n` +
+      `• 전달 메모: ${draft.memo === '없음' ? '-' : draft.memo}`
+    );
+  };
+
+  // 실제로 Firestore 'hr_requests'에 문서 신청 저장!
+  const submitIntakeToFirestore = async (sessionToSubmit) => {
+    if (!sessionToSubmit || sessionToSubmit.submitting) return;
+    const { docType, draft } = sessionToSubmit;
+    const isEmploymentCert = docType === DOC_CATEGORIES[0];
+
+    setIntakeSession((prev) => (prev ? { ...prev, submitting: true } : null));
+    setIsTyping(true);
+
+    try {
+      const cleanMemo = draft.memo === '없음' ? '' : (draft.memo || '').trim();
+      const summaryPurpose = isEmploymentCert
+        ? draft.purpose.trim()
+        : `피부양자 등재 (${draft.dependentName.trim()} · ${draft.dependentRelation.trim()})`;
+
+      await addDoc(collection(db, 'hr_requests'), {
+        docType,
+        targetName: draft.targetName.trim(),
+        targetEmpNo: draft.targetEmpNo.trim(),
+        joinDate: draft.joinDate,
+        department: draft.department.trim(),
+        position: isEmploymentCert ? draft.position.trim() : '',
+        birthDate: isEmploymentCert ? draft.birthDate : '',
+        purpose: summaryPurpose,
+        quantity: isEmploymentCert ? Number(draft.quantity) || 1 : 1,
+        needWithholding: isEmploymentCert ? Boolean(draft.needWithholding) : false,
+        withholdingYear:
+          isEmploymentCert && draft.needWithholding
+            ? String(draft.withholdingYear).replace(/[^0-9]/g, '') || String(new Date().getFullYear() - 1)
+            : '',
+        withholdingQty:
+          isEmploymentCert && draft.needWithholding
+            ? Number(draft.withholdingQty) || 1
+            : 0,
+        dependentName: !isEmploymentCert ? draft.dependentName.trim() : '',
+        dependentRrn: !isEmploymentCert ? draft.dependentRrn.trim() : '',
+        dependentRelation: !isEmploymentCert ? draft.dependentRelation.trim() : '',
+        evidenceFileName: !isEmploymentCert && draft.evidenceFile ? draft.evidenceFile.name : null,
+        evidenceFileDataUrl: !isEmploymentCert && draft.evidenceFile ? draft.evidenceFile.dataUrl : null,
+        memo: cleanMemo,
+        requesterUid: user.uid,
+        requesterName: user.name,
+        branch: user.branch,
+        status: 'PENDING',
+        issuedFiles: [],
+        fileName: null,
+        fileDataUrl: null,
+        masterComment: '',
+        createdAt: serverTimestamp(),
+        createdAtClient: Date.now(),
+      });
+
+      setIntakeSession(null);
+      setIsTyping(false);
+
+      appendAssistantMsg({
+        text: `✅ [${draft.targetName} 님 - ${docType}] 접수가 본사로 정상 완료되었습니다!\n\n본사 HR 총괄 검토 후 발급이 완료되면 내역에서 파일을 다운로드하실 수 있습니다.`,
+        navButtons: [
+          {
+            label: '접수 현황 보드에서 확인하기',
+            onClick: () => onNavigate('req-active'),
+          },
+        ],
+      });
+    } catch (err) {
+      console.error(err);
+      setIsTyping(false);
+      setIntakeSession((prev) => (prev ? { ...prev, submitting: false } : null));
+      appendAssistantMsg({
+        text: '⚠️ 접수 저장 중 네트워크 오류가 발생했습니다. 잠시 후 다시 [접수하기]를 눌러주세요.',
+      });
+    }
+  };
+
+  // 대화형 접수 진행 중일 때 사용자의 답변 처리
+  const handleIntakeStepAnswer = (answerText) => {
+    if (!intakeSession) return;
+
+    // 취소 명령어 체크
+    if (['취소', '그만', '중단', '닫기'].includes(answerText.trim())) {
+      setIntakeSession(null);
+      appendAssistantMsg({
+        text: '진행 중이던 서류 접수를 취소했습니다. 다른 도움이 필요하시면 언제든 말씀해 주세요!',
+      });
+      return;
+    }
+
+    // 최종 확인 대기 상태에서 대답한 경우
+    if (intakeSession.awaitingConfirm) {
+      const posWords = ['네', '예', '응', '접수', '확인', '좋아', '진행', '네, 바로 접수할게요'];
+      if (posWords.some((w) => answerText.includes(w))) {
+        submitIntakeToFirestore(intakeSession);
+      } else {
+        setIntakeSession(null);
+        appendAssistantMsg({
+          text: '접수를 취소했습니다. 처음부터 다시 신청하시려면 말씀해 주세요.',
+        });
+      }
+      return;
+    }
+
+    const steps =
+      intakeSession.docType === DOC_CATEGORIES[0] ? EMPLOYMENT_STEPS : DEPENDENT_STEPS;
+    const currentStep = steps.find((s) => s.key === intakeSession.currentStepKey);
+    if (!currentStep) return;
+
+    let parsedVal = answerText.trim();
+
+    // 타입별 유효성 검증 및 자동 변환
+    if (currentStep.type === 'date') {
+      const normalized = normalizeDateInput(parsedVal);
+      if (!normalized) {
+        appendAssistantMsg({
+          text: '날짜 형식을 인식하지 못했어요. **YYYY-MM-DD** 또는 **8자리 숫자(예: 20220302)** 형태로 다시 알려주세요!',
+        });
+        return;
+      }
+      parsedVal = normalized;
+    } else if (currentStep.type === 'number') {
+      const num = parseInt(parsedVal.replace(/[^0-9]/g, ''), 10);
+      if (!num || num < 1 || num > 20) {
+        appendAssistantMsg({
+          text: '수량은 **1~20 사이의 숫자**로 입력해 주세요. (예: 1 또는 2부)',
+        });
+        return;
+      }
+      parsedVal = num;
+    } else if (currentStep.type === 'boolean') {
+      const yesList = ['네', '예', '응', '함께', '신청', '같이', 'ㅇㅇ', 'y', 'yes'];
+      const noList = ['아니', '안', '괜찮', '미신청', '필요없', 'ㄴㄴ', 'n', 'no'];
+      if (yesList.some((w) => parsedVal.toLowerCase().includes(w)) && !noList.some((w) => parsedVal.toLowerCase().includes(w))) {
+        parsedVal = true;
+      } else if (noList.some((w) => parsedVal.toLowerCase().includes(w))) {
+        parsedVal = false;
+      } else {
+        appendAssistantMsg({
+          text: '**"네"** 또는 **"아니오"**로 답변해 주세요!',
+          quickReplies: ['네, 함께 신청할게요', '아니오, 괜찮습니다'],
+        });
+        return;
+      }
+    } else if (currentStep.type === 'file') {
+      appendAssistantMsg({
+        text: '말풍선 안의 **[파일 선택하기]** 버튼을 눌러 가족관계증명서(상세) 파일을 업로드해 주세요!',
+        needFileUpload: true,
+      });
+      return;
+    }
+
+    // 값 반영 후 다음 누락 질문 탐색
+    const nextDraft = {
+      ...intakeSession.draft,
+      [currentStep.key]: parsedVal,
+    };
+
+    const nextStep = findNextMissingStep(intakeSession.docType, nextDraft);
+
+    if (nextStep) {
+      const qText =
+        typeof nextStep.question === 'function'
+          ? nextStep.question(nextDraft)
+          : nextStep.question;
+
+      setIntakeSession({
+        ...intakeSession,
+        draft: nextDraft,
+        currentStepKey: nextStep.key,
+        awaitingConfirm: false,
+      });
+
+      appendAssistantMsg({
+        text: qText,
+        quickReplies: nextStep.quickReplies || null,
+        needFileUpload: nextStep.type === 'file',
+        canCancelIntake: true,
+      });
+    } else {
+      // 모든 필수 항목 수집 완료 -> 최종 확인 단계로 전환
+      setIntakeSession({
+        ...intakeSession,
+        draft: nextDraft,
+        currentStepKey: null,
+        awaitingConfirm: true,
+      });
+
+      appendAssistantMsg({
+        text: buildConfirmSummary(intakeSession.docType, nextDraft),
+        confirmIntake: true,
+      });
+    }
+  };
+
+  // 피부양자 신청 시 채팅창 내 증빙 파일 업로드 처리
+  const handleChatFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !intakeSession) return;
+
+    if (file.size > 500 * 1024) {
+      appendAssistantMsg({
+        text: '⚠️ 증빙 파일은 **500KB 이하**의 PDF 또는 이미지 파일로 첨부해 주세요.',
+        needFileUpload: true,
+      });
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const fileObj = { name: file.name, dataUrl: reader.result };
+      setMessages((prev) => [
+        ...prev,
+        { id: `u_file_${Date.now()}`, role: 'user', text: `📎 파일 첨부: ${file.name}` },
+      ]);
+
+      const nextDraft = {
+        ...intakeSession.draft,
+        evidenceFile: fileObj,
+      };
+      const nextStep = findNextMissingStep(intakeSession.docType, nextDraft);
+
+      if (nextStep) {
+        const qText =
+          typeof nextStep.question === 'function'
+            ? nextStep.question(nextDraft)
+            : nextStep.question;
+        setIntakeSession({
+          ...intakeSession,
+          draft: nextDraft,
+          currentStepKey: nextStep.key,
+          awaitingConfirm: false,
+        });
+        appendAssistantMsg({
+          text: `파일(${file.name})이 확인되었습니다!\n\n${qText}`,
+          quickReplies: nextStep.quickReplies || null,
+          canCancelIntake: true,
+        });
+      } else {
+        setIntakeSession({
+          ...intakeSession,
+          draft: nextDraft,
+          currentStepKey: null,
+          awaitingConfirm: true,
+        });
+        appendAssistantMsg({
+          text: buildConfirmSummary(intakeSession.docType, nextDraft),
+          confirmIntake: true,
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  // 일반 조회 / 브리핑 / 새 대화형 접수 시작 처리
+  const handleGeneralQuery = (queryText) => {
+    const q = queryText.trim();
     const pendingDocs = scopedRequests.filter((r) => r.status === 'PENDING');
     const rejectedDocs = scopedRequests.filter((r) => r.status === 'REJECTED');
     const unreadNotices = notices.filter(
@@ -137,7 +530,7 @@ export default function RamosAiPanel({
     );
     const thisYm = getThisYearMonth();
 
-    // 1. [MEMBER] 문서 신청 의도 감지 ("신청", "발급", "요청", "재직증명", "피부양자")
+    // 1. [MEMBER 전용] 서류 신청·발급 요청 시 모달 없이 대화형 접수 세션 시작!
     if (
       !isMaster &&
       (q.includes('재직') ||
@@ -147,33 +540,43 @@ export default function RamosAiPanel({
           !q.includes('현황') &&
           !q.includes('내역')))
     ) {
-      const parsed = parseDocRequestFromText(q);
-      onNavigate('req-active');
-      onOpenRequestModal(parsed);
+      const { docType, draft } = extractInitialDraft(q);
+      const firstStep = findNextMissingStep(docType, draft);
 
-      const summaryLines = [
-        `📄 서류 종류: ${parsed.docType}`,
-        parsed.targetName ? `👤 대상 성명: ${parsed.targetName}` : null,
-        parsed.position ? `🏷️ 직위: ${parsed.position}` : null,
-        parsed.purpose ? `📌 용도: ${parsed.purpose}` : null,
-        ! q.includes('피부양자') ? `🔢 수량: ${parsed.quantity}부` : null,
-        parsed.needWithholding ? `📎 원천징수영수증 동시 신청 체크됨` : null,
+      const recognizedItems = [
+        draft.targetName ? `성명(${draft.targetName})` : null,
+        draft.position ? `직위(${draft.position})` : null,
+        draft.purpose ? `용도(${draft.purpose})` : null,
+        draft.quantity ? `수량(${draft.quantity}부)` : null,
       ].filter(Boolean);
 
-      return {
-        text: `요청하신 내용을 분석해 [${parsed.docType}] 작성 창을 열었습니다!\n\n${summaryLines.join(
-          '\n'
-        )}\n\n사번·입사일자 등 필수 인사 정보만 마저 확인 후 접수해 주세요.`,
-        navButtons: [
-          {
-            label: '신청 모달 다시 열기',
-            onClick: () => {
-              onNavigate('req-active');
-              onOpenRequestModal(parsed);
-            },
-          },
-        ],
-      };
+      const prefix =
+        recognizedItems.length > 0
+          ? `네! **[${docType}]** 접수를 시작할게요.\n말씀해주신 **${recognizedItems.join(', ')}** 정보는 먼저 기록해 두었습니다.\n\n`
+          : `네! **[${docType}]** 대화형 접수를 시작할게요. 필요한 항목만 차례대로 여쭤보겠습니다.\n\n`;
+
+      if (firstStep) {
+        const qText =
+          typeof firstStep.question === 'function'
+            ? firstStep.question(draft)
+            : firstStep.question;
+
+        setIntakeSession({
+          docType,
+          draft,
+          currentStepKey: firstStep.key,
+          awaitingConfirm: false,
+          submitting: false,
+        });
+
+        appendAssistantMsg({
+          text: `${prefix}${qText}`,
+          quickReplies: firstStep.quickReplies || null,
+          needFileUpload: firstStep.type === 'file',
+          canCancelIntake: true,
+        });
+      }
+      return;
     }
 
     // 2. [공통] 이번 달 근태 보고 / 미제출 지사 문의
@@ -187,7 +590,7 @@ export default function RamosAiPanel({
         );
         const missingBranches = BRANCH_LIST.filter((b) => !submittedBranches.has(b));
 
-        return {
+        appendAssistantMsg({
           text:
             `📊 [${thisYm}] 정기 근태·연차 보고 현황입니다.\n\n` +
             `• 본사 확인 대기: ${pendingAtt.length}건\n` +
@@ -202,17 +605,14 @@ export default function RamosAiPanel({
                 : '전 사업장 제출 완료 🎉'
             }`,
           navButtons: [
-            {
-              label: '근태 접수 · 확인 이동',
-              onClick: () => onNavigate('att-upload'),
-            },
+            { label: '근태 접수 · 확인 이동', onClick: () => onNavigate('att-upload') },
           ],
-        };
+        });
       } else {
         const revisionAtt = scopedAttendance.filter((r) => r.status === 'REVISION');
         const thisMonthDone = scopedAttendance.some((r) => r.targetMonth === thisYm);
 
-        return {
+        appendAssistantMsg({
           text:
             `📅 ${user.branch} 근태·연차 보고 상태입니다.\n\n` +
             `• 이번 달(${thisYm}) 제출 여부: ${
@@ -220,52 +620,42 @@ export default function RamosAiPanel({
             }\n` +
             `• 본사 보완 요청 건: ${revisionAtt.length}건`,
           navButtons: [
-            {
-              label: '근태 등록하기 이동',
-              onClick: () => onNavigate('att-upload'),
-            },
+            { label: '근태 등록하기 이동', onClick: () => onNavigate('att-upload') },
           ],
-        };
+        });
       }
+      return;
     }
 
     // 3. [공통] 공지사항 문의
     if (q.includes('공지')) {
       const latest = notices[0];
-      return {
+      appendAssistantMsg({
         text:
           unreadNotices.length > 0
             ? `📢 현재 읽지 않은 새 공지사항이 ${unreadNotices.length}건 있습니다.\n최근 공지: "${unreadNotices[0].title}"`
             : latest
-            ? `모든 공지사항을 확인하셨습니다! 가장 최근 등록된 공지는 "${latest.title}" 입니다.`
+            ? `모든 공지사항을 확인하셨습니다! 최근 공지: "${latest.title}"`
             : '현재 등록된 공지사항이 없습니다.',
         navButtons: [
           { label: '공지사항 보러가기', onClick: () => onNavigate('notices') },
         ],
-      };
+      });
+      return;
     }
 
-    // 4. [MASTER / MEMBER] 대기 건 브리핑 · 현황 요약 · 검색
-    if (
-      q.includes('브리핑') ||
-      q.includes('대기') ||
-      q.includes('현황') ||
-      q.includes('요약') ||
-      lower.includes('status')
-    ) {
+    // 4. [공통] 브리핑 / 대기 / 현황 요약
+    if (q.includes('브리핑') || q.includes('대기') || q.includes('현황') || q.includes('요약')) {
       if (isMaster) {
-        const pendingAttCount = scopedAttendance.filter(
-          (r) => r.status === 'PENDING'
-        ).length;
-
-        return {
+        const pendingAttCount = scopedAttendance.filter((r) => r.status === 'PENDING').length;
+        appendAssistantMsg({
           text:
             `📋 현재 본사 HR 통합 대기 브리핑입니다.\n\n` +
             `• 문서 발급 대기: ${pendingDocs.length}건\n` +
             `• 월별 근태 확인 대기: ${pendingAttCount}건\n` +
             `• 신규 회원 승인 대기: ${pendingUserCount}건\n\n` +
             (pendingDocs.length > 0
-              ? `가장 최근 접수 문서: [${pendingDocs[0].branch}] ${pendingDocs[0].targetName} (${pendingDocs[0].docType})`
+              ? `최근 접수 문서: [${pendingDocs[0].branch}] ${pendingDocs[0].targetName} (${pendingDocs[0].docType})`
               : '현재 밀려있는 문서 발급 대기 건이 없습니다.'),
           navButtons: [
             ...(pendingDocs.length > 0
@@ -278,13 +668,10 @@ export default function RamosAiPanel({
               ? [{ label: `가입 승인 (${pendingUserCount})`, onClick: () => onNavigate('user-approval') }]
               : []),
           ],
-        };
+        });
       } else {
-        const revisionAttCount = scopedAttendance.filter(
-          (r) => r.status === 'REVISION'
-        ).length;
-
-        return {
+        const revisionAttCount = scopedAttendance.filter((r) => r.status === 'REVISION').length;
+        appendAssistantMsg({
           text:
             `📌 ${user.branch} 실시간 업무 현황입니다.\n\n` +
             `• 본사 발급 대기 중인 문서: ${pendingDocs.length}건\n` +
@@ -295,11 +682,12 @@ export default function RamosAiPanel({
             { label: '문서 신청 현황', onClick: () => onNavigate('req-active') },
             { label: '발급 완료 내역', onClick: () => onNavigate('req-history') },
           ],
-        };
+        });
       }
+      return;
     }
 
-    // 5. 대상자 이름 검색 (예: "김민정 찾아줘" 또는 이름만 입력)
+    // 5. 임직원 이름 이력 검색
     const matchedReqs = scopedRequests.filter(
       (r) => r.targetName && q.includes(r.targetName)
     );
@@ -311,53 +699,46 @@ export default function RamosAiPanel({
           : top.status === 'REJECTED'
           ? '반려됨'
           : '접수·대기중';
-      return {
-        text: `🔍 '${top.targetName}' 임직원 관련 신청 내역 ${matchedReqs.length}건을 찾았습니다.\n\n최근 건: [${top.branch}] ${top.docType} — 상태: ${statusKo}`,
+      appendAssistantMsg({
+        text: `🔍 '${top.targetName}' 임직원 신청 내역 ${matchedReqs.length}건을 찾았습니다.\n최근 건: [${top.branch}] ${top.docType} (${statusKo})`,
         navButtons: [
           {
-            label: top.status === 'COMPLETED' ? '발급 내역으로 이동' : '접수 목록으로 이동',
+            label: top.status === 'COMPLETED' ? '발급 내역 이동' : '접수 목록 이동',
             onClick: () =>
               onNavigate(top.status === 'COMPLETED' ? 'req-history' : 'req-active'),
           },
         ],
-      };
+      });
+      return;
     }
 
-    // 6. 기본 안내 응답
-    return {
+    // 6. 기본 가이드
+    appendAssistantMsg({
       text: isMaster
-        ? `제가 바로 도와드릴 수 있는 명령어입니다!\n• "오늘 대기 건 브리핑해줘"\n• "이번 달 근태 미제출 지사 알려줘"\n• 임직원 성명 입력 시 신청 이력 즉시 조회`
-        : `아래처럼 편하게 말씀해 보세요!\n• "홍길동 대리 은행 제출용 재직증명서 1부 신청해줘"\n• "건강보험 피부양자 등재 신청할래"\n• "우리 지사 진행 현황 요약해줘"`,
-    };
+        ? `제가 도와드릴 수 있는 명령어입니다!\n• "오늘 대기 건 브리핑해줘"\n• "이번 달 근태 미제출 지사 알려줘"\n• 임직원 성명 입력 시 신청 이력 조회`
+        : `아래처럼 편하게 말씀해 보세요!\n• "홍진의 님의 재직증명서 발급해줘"\n• "건강보험 피부양자 등재 신청해줘"\n• "현재 진행 현황 요약해줘"`,
+    });
   };
 
   const triggerPrompt = (promptText) => {
     const trimmed = promptText.trim();
     if (!trimmed || isTyping) return;
 
-    const userMsg = {
-      id: `u_${Date.now()}`,
-      role: 'user',
-      text: trimmed,
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [
+      ...prev,
+      { id: `u_${Date.now()}`, role: 'user', text: trimmed },
+    ]);
     setInput('');
     setIsTyping(true);
 
     setTimeout(() => {
-      const reply = buildAssistantReply(trimmed);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now()}`,
-          role: 'assistant',
-          text: reply.text,
-          navButtons: reply.navButtons || [],
-        },
-      ]);
       setIsTyping(false);
-    }, 320);
+      if (intakeSession) {
+        handleIntakeStepAnswer(trimmed);
+      } else {
+        handleGeneralQuery(trimmed);
+      }
+    }, 260);
   };
 
   const handleSubmit = (e) => {
@@ -365,7 +746,22 @@ export default function RamosAiPanel({
     triggerPrompt(input);
   };
 
-  // 상단 퀵 액션 칩
+  // **굵은 텍스트** 간단 렌더링 헬퍼
+  const renderFormattedText = (raw) => {
+    if (!raw) return null;
+    const parts = raw.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return (
+          <strong key={i} className="text-white font-extrabold">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      return <span key={i}>{part}</span>;
+    });
+  };
+
   const quickChips = isMaster
     ? [
         { label: '대기 브리핑', icon: ClipboardList, prompt: '오늘 대기 건 브리핑해줘' },
@@ -373,13 +769,21 @@ export default function RamosAiPanel({
         { label: '공지 현황', icon: Megaphone, prompt: '공지사항 현황 알려줘' },
       ]
     : [
-        { label: '재직증명 신청', icon: FilePlus2, prompt: '은행 제출용 재직증명서 1부 신청해줘' },
-        { label: '피부양자 신청', icon: FilePlus2, prompt: '건강보험 피부양자 신청서 작성할래' },
+        { label: '재직증명 접수', icon: FilePlus2, prompt: '재직증명서 발급 신청해줘' },
+        { label: '피부양자 접수', icon: FilePlus2, prompt: '건강보험 피부양자 등재 신청해줘' },
         { label: '진행 현황', icon: ClipboardList, prompt: '현재 진행 현황 요약해줘' },
       ];
 
   return (
     <div className="bg-[#0B1E3B] text-white rounded-2xl p-5 shadow-lg border border-blue-900/50 flex flex-col h-[560px] sticky top-24">
+      {/* 숨겨진 증빙 파일 업로더 (피부양자 대화형 접수용) */}
+      <input
+        ref={chatFileInputRef}
+        type="file"
+        onChange={handleChatFileSelect}
+        className="hidden"
+      />
+
       {/* 상단 헤더 */}
       <div className="flex items-center justify-between pb-3.5 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2.5">
@@ -394,16 +798,21 @@ export default function RamosAiPanel({
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             </div>
             <p className="text-[11px] text-blue-200/70">
-              {isMaster
+              {intakeSession
+                ? `📝 ${intakeSession.docType} 대화형 접수 진행 중`
+                : isMaster
                 ? '실시간 대기 건 브리핑 · 미제출 지사 추적'
-                : '자연어 한 줄로 문서 양식 자동 완성'}
+                : '모달 없이 대화만으로 서류 작성 · 접수 완료'}
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={() => setMessages([getWelcomeMessage()])}
+          onClick={() => {
+            setIntakeSession(null);
+            setMessages([getWelcomeMessage()]);
+          }}
           title="대화 초기화"
           className="p-1.5 rounded-lg text-blue-300/70 hover:text-white hover:bg-white/10 transition cursor-pointer"
         >
@@ -411,28 +820,46 @@ export default function RamosAiPanel({
         </button>
       </div>
 
-      {/* 원클릭 퀵 명령어 칩 바 */}
-      <div className="flex items-center gap-1.5 py-2.5 border-b border-white/10 overflow-x-auto shrink-0">
-        {quickChips.map((chip, idx) => {
-          const Icon = chip.icon;
-          return (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => triggerPrompt(chip.prompt)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-blue-600 text-[11px] font-bold text-blue-100 hover:text-white transition shrink-0 cursor-pointer"
-            >
-              <Icon className="w-3 h-3 text-blue-300" />
-              <span>{chip.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* 상단 상태 바: 접수 진행 중일 때는 진행 배너 & 중단 버튼 표시, 평소에는 퀵 칩 표시 */}
+      {intakeSession ? (
+        <div className="py-2 px-3 my-2 rounded-xl bg-blue-600/25 border border-blue-400/30 flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px] font-extrabold text-blue-200 truncate">
+            진행 중: {intakeSession.docType}
+            {intakeSession.draft.targetName ? ` (${intakeSession.draft.targetName})` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => triggerPrompt('취소')}
+            className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-white/10 hover:bg-rose-500 text-blue-100 hover:text-white transition cursor-pointer shrink-0"
+          >
+            접수 취소
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5 py-2.5 border-b border-white/10 overflow-x-auto shrink-0">
+          {quickChips.map((chip, idx) => {
+            const Icon = chip.icon;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => triggerPrompt(chip.prompt)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-blue-600 text-[11px] font-bold text-blue-100 hover:text-white transition shrink-0 cursor-pointer"
+              >
+                <Icon className="w-3 h-3 text-blue-300" />
+                <span>{chip.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* 대화 메시지 스트림 */}
-      <div className="custom-scrollbar flex-1 py-3.5 pr-1 space-y-3 overflow-y-auto text-xs">
-        {messages.map((msg) => {
+      <div className="custom-scrollbar flex-1 py-3 pr-1 space-y-3 overflow-y-auto text-xs">
+        {messages.map((msg, idx) => {
           const isUser = msg.role === 'user';
+          const isLastMsg = idx === messages.length - 1;
+
           return (
             <div
               key={msg.id}
@@ -445,16 +872,16 @@ export default function RamosAiPanel({
               )}
 
               <div
-                className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap break-words ${
+                className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap break-words ${
                   isUser
                     ? 'bg-blue-600 text-white font-semibold rounded-br-sm'
-                    : 'bg-white/10 border border-white/10 text-blue-50 rounded-bl-sm'
+                    : 'bg-white/10 border border-white/10 text-blue-100 rounded-bl-sm'
                 }`}
               >
-                {msg.text}
+                {renderFormattedText(msg.text)}
 
-                {/* 초기 추천 프롬프트 버튼 */}
-                {msg.actions?.length > 0 && (
+                {/* 초기 추천 액션 버튼 */}
+                {msg.actions?.length > 0 && !intakeSession && (
                   <div className="mt-2.5 space-y-1.5">
                     {msg.actions.map((act, i) => (
                       <button
@@ -470,7 +897,61 @@ export default function RamosAiPanel({
                   </div>
                 )}
 
-                {/* 결과 화면 바로가기 버튼 */}
+                {/* 질문 단계용 빠른 선택지 버튼 (마지막 메시지일 때만 활성) */}
+                {isLastMsg && intakeSession && msg.quickReplies?.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {msg.quickReplies.map((qr, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => triggerPrompt(qr)}
+                        className="px-2.5 py-1 rounded-lg bg-blue-500/30 hover:bg-blue-500 border border-blue-400/40 text-white text-[11px] font-bold transition cursor-pointer"
+                      >
+                        {qr}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* 피부양자 증빙 파일 업로드 버튼 */}
+                {isLastMsg && intakeSession && msg.needFileUpload && (
+                  <div className="mt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => chatFileInputRef.current?.click()}
+                      className="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                      <span>가족관계증명서(상세) 파일 선택하기</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* 최종 접수 확인/취소 버튼 */}
+                {isLastMsg && intakeSession?.awaitingConfirm && msg.confirmIntake && (
+                  <div className="mt-3 pt-2.5 border-t border-white/15 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={intakeSession.submitting}
+                      onClick={() => submitIntakeToFirestore(intakeSession)}
+                      className="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1 shadow-sm transition cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{intakeSession.submitting ? '접수 중...' : '네, 바로 접수할게요'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={intakeSession.submitting}
+                      onClick={() => triggerPrompt('취소')}
+                      className="py-2 px-3 rounded-xl bg-white/10 hover:bg-rose-500/80 text-white text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>취소</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* 일반 화면 이동 버튼 */}
                 {msg.navButtons?.length > 0 && (
                   <div className="mt-2.5 pt-2 border-t border-white/10 flex flex-wrap gap-1.5">
                     {msg.navButtons.map((btn, i) => (
@@ -494,7 +975,7 @@ export default function RamosAiPanel({
         {isTyping && (
           <div className="flex items-center gap-1.5 text-[11px] text-blue-300/80 px-1">
             <Bot className="w-3.5 h-3.5 animate-bounce" />
-            <span>데이터 확인 중...</span>
+            <span>작성 내용 확인 중...</span>
           </div>
         )}
         <div ref={bottomRef} />
@@ -510,9 +991,11 @@ export default function RamosAiPanel({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={
-            isMaster
+            intakeSession
+              ? '답변을 입력해 주세요 ("취소" 입력 시 중단)...'
+              : isMaster
               ? '브리핑 요청 또는 임직원 이름 검색...'
-              : '예: 김민정 대리 은행용 재직증명서 2부 신청'
+              : '예: 홍진의 님의 재직증명서 발급해줘'
           }
           className="flex-1 px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 focus:border-blue-400 focus:bg-white/15 focus:outline-none text-xs text-white placeholder-blue-200/45 font-medium transition"
         />
