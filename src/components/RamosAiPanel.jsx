@@ -45,6 +45,12 @@ const normalizeDateInput = (raw) => {
 
 // 서류 종류별 질문 스텝 정의
 const EMPLOYMENT_STEPS = [
+  {
+    key: 'branch',
+    condition: (d) => d.isMasterIntake === true,
+    question: '어느 **사업장** 소속 임직원의 서류인가요?',
+    quickReplies: BRANCH_LIST,
+  },
   { key: 'targetName', question: '발급 대상 임직원의 **성명**을 알려주세요.' },
   { key: 'targetEmpNo', question: (d) => `${d.targetName} 님의 **사번**을 입력해 주세요.` },
   { key: 'department', question: (d) => `${d.targetName} 님의 **소속 부서**는 어디인가요?` },
@@ -78,6 +84,12 @@ const EMPLOYMENT_STEPS = [
 ];
 
 const DEPENDENT_STEPS = [
+  {
+    key: 'branch',
+    condition: (d) => d.isMasterIntake === true,
+    question: '어느 **사업장** 소속 임직원의 서류인가요?',
+    quickReplies: BRANCH_LIST,
+  },
   { key: 'targetName', question: '신청 임직원 본인의 **성명**을 알려주세요.' },
   { key: 'targetEmpNo', question: (d) => `${d.targetName} 님의 **사번**을 입력해 주세요.` },
   { key: 'department', question: (d) => `${d.targetName} 님의 **소속 부서**는 어디인가요?` },
@@ -179,13 +191,16 @@ export default function RamosAiPanel({
     const foundPos = positions.find((p) => rawText.includes(p));
     if (foundPos && !isDependent) draft.position = foundPos;
 
-    // 이름 추출 (예: "홍진의 님의", "홍진의님", "홍진의 대리", "김민정 사원")
+    // 이름 추출 (예: "홍진의님의", "홍진의 님", "홍진의 대리", "홍진의 재직증명서")
     const namePatterns = [
-      /([가-힣]{2,4})\s*(?:님|씨)(?:의|\s|$)/,
-      /([가-힣]{2,4})\s*(?:사원|주임|대리|과장|차장|부장|팀장|반장|소장|이사)/,
-      /([가-힣]{2,4})의\s*(?:재직|피부양자|건강보험)/,
+      /([가-힣]{2,4}?)\s*(?:님|씨)/,
+      /([가-힣]{2,4}?)\s+(?:사원|주임|대리|과장|차장|부장|팀장|반장|소장|이사)/,
+      /([가-힣]{2,4}?)(?:의|\s+)\s*(?:재직증명|건강보험|피부양자)/,
     ];
-    const stopWords = ['재직증명', '피부양자', '건강보험', '원천징수', '은행제출', '금융기관', '관공서'];
+    const stopWords = [
+      '재직증명', '피부양자', '건강보험', '원천징수', '은행제출', '금융기관', '관공서',
+      '새로', '신규', '빠른', '긴급', '지금', '바로', '오늘', '본사', '지사', '우리',
+    ];
     for (const regex of namePatterns) {
       const m = rawText.match(regex);
       if (m && m[1] && !stopWords.some((w) => m[1].includes(w))) {
@@ -309,7 +324,7 @@ export default function RamosAiPanel({
         memo: cleanMemo,
         requesterUid: user.uid,
         requesterName: user.name,
-        branch: user.branch,
+        branch: draft.branch || user.branch,
         status: 'PENDING',
         issuedFiles: [],
         fileName: null,
@@ -530,17 +545,26 @@ export default function RamosAiPanel({
     );
     const thisYm = getThisYearMonth();
 
-    // 1. [MEMBER 전용] 서류 신청·발급 요청 시 모달 없이 대화형 접수 세션 시작!
-    if (
-      !isMaster &&
-      (q.includes('재직') ||
-        q.includes('피부양자') ||
-        q.includes('원천징수') ||
-        ((q.includes('신청') || q.includes('요청') || q.includes('발급')) &&
-          !q.includes('현황') &&
-          !q.includes('내역')))
-    ) {
-      const { docType, draft } = extractInitialDraft(q);
+    // 1. 서류 신규 접수·신청·발급 요청 시 모달 없이 대화형 접수 세션 최우선 시작!
+    const isOtherMenuTopic =
+      q.includes('근태') || q.includes('연차') || q.includes('공지') || q.includes('가입');
+    const hasActionIntent =
+      q.includes('접수') ||
+      q.includes('신청') ||
+      q.includes('발급') ||
+      q.includes('요청') ||
+      q.includes('등재') ||
+      q.includes('새로');
+    const isHistoryLookup =
+      (q.includes('현황') || q.includes('내역') || q.includes('조회') || q.includes('찾아')) &&
+      !q.includes('새로') &&
+      !q.includes('접수');
+    const hasDocKeyword =
+      q.includes('재직') || q.includes('피부양자') || q.includes('원천징수') || q.includes('증명서');
+
+    if (!isOtherMenuTopic && (hasDocKeyword || hasActionIntent) && !isHistoryLookup) {
+      const { docType, draft: rawDraft } = extractInitialDraft(q);
+      const draft = { ...rawDraft, isMasterIntake: isMaster };
       const firstStep = findNextMissingStep(docType, draft);
 
       const recognizedItems = [
