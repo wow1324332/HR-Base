@@ -1,6 +1,6 @@
 // src/components/RamosAiPanel.jsx
 import React, { useState, useRef, useEffect } from 'react';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
 import {
   Sparkles,
   Send,
@@ -152,9 +152,13 @@ export default function RamosAiPanel({
   // 대화형 문서 접수 세션 상태 (null이면 일반 대화 모드)
   // { docType, draft: {}, currentStepKey, awaitingConfirm: false, submitting: false }
   const [intakeSession, setIntakeSession] = useState(null);
+  // [MASTER 전용] 대화형 대기 문서 발급·승인 처리 세션
+  // { targetReq, files: [], step: 'SELECT' | 'UPLOAD_OR_CONFIRM', processing: false }
+  const [issueSession, setIssueSession] = useState(null);
 
   const bottomRef = useRef(null);
   const chatFileInputRef = useRef(null);
+  const masterIssueFileRef = useRef(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -163,6 +167,7 @@ export default function RamosAiPanel({
   // 계정 전환 시 대화 및 진행 중인 접수 세션 초기화
   useEffect(() => {
     setIntakeSession(null);
+    setIssueSession(null);
     setMessages([getWelcomeMessage()]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.uid, user.empNo, user.role]);
@@ -535,6 +540,178 @@ export default function RamosAiPanel({
     e.target.value = '';
   };
 
+// [MASTER 전용] 선택한 대기 건을 발급 처리 단계로 진입
+  const startMasterIssueTarget = (reqItem) => {
+    const isEmpCert = reqItem.docType === DOC_CATEGORIES[0];
+    setIssueSession({
+      targetReq: reqItem,
+      files: [],
+      step: 'UPLOAD_OR_CONFIRM',
+      processing: false,
+    });
+
+    if (isEmpCert) {
+      const whNote = reqItem.needWithholding
+        ? `\n📌 **원천징수영수증 동시 요청:** ${reqItem.withholdingYear}년 (${reqItem.withholdingQty}부)`
+        : '';
+      appendAssistantMsg({
+        text:
+          `🗂️ **[${reqItem.branch}] ${reqItem.targetName}** 님의 **${reqItem.docType}** (${reqItem.purpose || '일반'} · ${reqItem.quantity || 1}부) 발급 처리를 진행합니다.${whNote}\n\n` +
+          `아래 버튼을 눌러 발급할 **증명서 파일**을 첨부해 주세요! (다중 선택 가능)`,
+        needMasterIssueFile: true,
+      });
+    } else {
+      appendAssistantMsg({
+        text:
+          `🛡️ **[${reqItem.branch}] ${reqItem.targetName}** 님의 **${reqItem.docType}** (대상: ${reqItem.dependentName} · ${reqItem.dependentRelation}) 처리를 진행합니다.\n\n` +
+          `확인서 파일 첨부 없이 바로 완료 처리하시거나, 전달할 코멘트를 입력해 완료하실 수 있습니다.`,
+        needMasterIssueFile: true,
+        canConfirmMasterIssue: true,
+      });
+    }
+  };
+
+  // [MASTER 전용] 채팅창에서 발급 문서 파일 선택 시 처리
+  const handleMasterChatFileSelect = (e) => {
+    const selected = Array.from(e.target.files || []);
+    if (selected.length === 0 || !issueSession) return;
+
+    const totalSize = selected.reduce((acc, f) => acc + f.size, 0);
+    if (totalSize > 650 * 1024) {
+      appendAssistantMsg({
+        text: '⚠️ 첨부 파일 합계 용량은 **650KB 이하**로 선택해 주세요.',
+        needMasterIssueFile: true,
+      });
+      e.target.value = '';
+      return;
+    }
+
+    Promise.all(
+      selected.map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve({ name: file.name, dataUrl: reader.result });
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((loaded) => {
+      const mergedFiles = [...issueSession.files, ...loaded];
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `u_mfile_${Date.now()}`,
+          role: 'user',
+          text: `📎 발급 파일 첨부: ${loaded.map((f) => f.name).join(', ')}`,
+        },
+      ]);
+      setIssueSession((prev) => (prev ? { ...prev, files: mergedFiles } : null));
+
+      appendAssistantMsg({
+        text:
+          `첨부 완료 (${mergedFiles.length}개): **${mergedFiles.map((f) => f.name).join(', ')}**\n\n` +
+          `아래 **[발급 완료 및 회신하기]** 버튼을 누르거나, 사업장에 전달할 코멘트를 채팅창에 입력하면 즉시 발급 처리가 완료됩니다!`,
+        needMasterIssueFile: true,
+        canConfirmMasterIssue: true,
+      });
+    });
+
+    e.target.value = '';
+  };
+
+  // [MASTER 전용] Firestore 'hr_requests' 상태를 COMPLETED로 최종 업데이트
+  const completeMasterIssue = async (customComment = '') => {
+    if (!issueSession?.targetReq || issueSession.processing) return;
+    const { targetReq, files } = issueSession;
+    const isEmpCert = targetReq.docType === DOC_CATEGORIES[0];
+
+    if (isEmpCert && files.length === 0) {
+      appendAssistantMsg({
+        text: '재직증명서는 발급 파일을 최소 1개 이상 먼저 첨부해 주세요!',
+        needMasterIssueFile: true,
+      });
+      return;
+    }
+
+    setIssueSession((prev) => (prev ? { ...prev, processing: true } : null));
+    setIsTyping(true);
+
+    try {
+      await updateDoc(doc(db, 'hr_requests', targetReq.id), {
+        status: 'COMPLETED',
+        issuedFiles: files,
+        fileName: files[0]?.name || null,
+        fileDataUrl: files[0]?.dataUrl || null,
+        masterComment:
+          customComment.trim() ||
+          (isEmpCert
+            ? '검토 후 증명서 발급이 완료되었습니다.'
+            : '건강보험 피부양자 등재 처리가 완료되었습니다.'),
+        issuedBy: user.name,
+        issuedAtClient: Date.now(),
+      });
+
+      setIssueSession(null);
+      setIsTyping(false);
+
+      appendAssistantMsg({
+        text: `✅ **[${targetReq.branch}] ${targetReq.targetName}** 님의 **${targetReq.docType}** 발급·회신 처리가 완료되었습니다!`,
+        navButtons: [
+          { label: '발급 완료 내역 확인', onClick: () => onNavigate('req-history') },
+        ],
+      });
+    } catch (err) {
+      console.error(err);
+      setIsTyping(false);
+      setIssueSession((prev) => (prev ? { ...prev, processing: false } : null));
+      appendAssistantMsg({
+        text: '⚠️ 발급 완료 저장 중 오류가 발생했습니다. 파일 용량을 확인해 주세요.',
+      });
+    }
+  };
+
+  // [MASTER 전용] 발급 처리 진행 중일 때 채팅 입력 응답 핸들러
+  const handleMasterIssueAnswer = (answerText) => {
+    const trimmed = answerText.trim();
+    if (['취소', '그만', '중단', '닫기'].includes(trimmed)) {
+      setIssueSession(null);
+      appendAssistantMsg({ text: '진행 중이던 문서 발급 처리를 취소했습니다.' });
+      return;
+    }
+
+    // 여러 대기 건 중 번호나 이름으로 대상을 고르는 단계
+    if (issueSession.step === 'SELECT') {
+      const pendingDocs = scopedRequests.filter((r) => r.status === 'PENDING');
+      const numIdx = parseInt(trimmed.replace(/[^0-9]/g, ''), 10);
+      const picked =
+        (!isNaN(numIdx) && numIdx >= 1 && pendingDocs[numIdx - 1]) ||
+        pendingDocs.find((r) => r.targetName && trimmed.includes(r.targetName));
+
+      if (!picked) {
+        appendAssistantMsg({
+          text: '대기 목록에서 해당 번호나 성명을 찾지 못했습니다. 번호(예: 1) 또는 대상자 성명을 다시 입력해 주세요!',
+        });
+        return;
+      }
+      startMasterIssueTarget(picked);
+      return;
+    }
+
+    // 파일 첨부 후 코멘트 또는 '완료' 입력 시
+    const isEmpCert = issueSession.targetReq.docType === DOC_CATEGORIES[0];
+    if (isEmpCert && issueSession.files.length === 0) {
+      appendAssistantMsg({
+        text: '먼저 아래 **[발급 문서 파일 첨부]** 버튼으로 증명서 파일을 올려주세요! (중단하려면 "취소" 입력)',
+        needMasterIssueFile: true,
+      });
+      return;
+    }
+
+    const defaultTriggerWords = ['완료', '발급', '전송', '회신', '확인', '네', '응'];
+    const commentToSave = defaultTriggerWords.includes(trimmed) ? '' : trimmed;
+    completeMasterIssue(commentToSave);
+  };
+
   // 일반 조회 / 브리핑 / 새 대화형 접수 시작 처리
   const handleGeneralQuery = (queryText) => {
     const q = queryText.trim();
@@ -545,7 +722,60 @@ export default function RamosAiPanel({
     );
     const thisYm = getThisYearMonth();
 
-    // 1. 서류 신규 접수·신청 요청 감지 (단, "어떤 발급건이야?" 같은 질문·조회 문장은 철저히 제외!)
+    // 0. [MASTER 전용] "발급 처리 해줘", "홍진의 건 발급해줘", "승인 처리해줘" -> 대기 문서 발급 모드 실행!
+    const isExplicitNewIntake =
+      q.includes('새로') || q.includes('신규') || q.includes('대리 접수') || q.includes('새 접수');
+
+    if (
+      isMaster &&
+      !isExplicitNewIntake &&
+      !q.includes('?') &&
+      !q.includes('어떤') &&
+      !q.includes('현황') &&
+      !q.includes('내역') &&
+      (q.includes('처리') ||
+        (q.includes('발급') && (q.includes('해줘') || q.includes('해주세요') || q.includes('해 줘') || q.includes('진행') || q.includes('할래'))))
+    ) {
+      if (pendingDocs.length === 0) {
+        appendAssistantMsg({
+          text: '현재 처리 대기 중인 문서 접수 건이 없습니다!',
+        });
+        return;
+      }
+
+      // 특정 임직원 이름이 함께 언급되었으면 바로 해당 건 선택
+      const namedTarget = pendingDocs.find((r) => r.targetName && q.includes(r.targetName));
+      if (namedTarget) {
+        startMasterIssueTarget(namedTarget);
+        return;
+      }
+
+      // 대기 건이 딱 1건이면 묻지 않고 바로 해당 건 처리 시작
+      if (pendingDocs.length === 1) {
+        startMasterIssueTarget(pendingDocs[0]);
+        return;
+      }
+
+      // 대기 건이 2건 이상이면 선택지 버튼 제시
+      setIssueSession({
+        targetReq: null,
+        files: [],
+        step: 'SELECT',
+        processing: false,
+      });
+      const listText = pendingDocs
+        .slice(0, 6)
+        .map((r, i) => `${i + 1}. **[${r.branch}] ${r.targetName}** — ${r.docType}`)
+        .join('\n');
+
+      appendAssistantMsg({
+        text: `현재 대기 중인 문서가 **${pendingDocs.length}건** 있습니다. 어느 건을 발급 처리할까요?\n\n${listText}`,
+        quickReplies: pendingDocs.slice(0, 5).map((r, i) => `${i + 1}번 ${r.targetName}`),
+      });
+      return;
+    }
+
+    // 1. 서류 신규 접수·신청 요청 감지 (단, MASTER는 '새로/신규 접수'라고 명시했을 때만 신규 접수 진입!)
     const isOtherMenuTopic =
       q.includes('근태') || q.includes('연차') || q.includes('공지') || q.includes('가입');
 
@@ -601,7 +831,8 @@ export default function RamosAiPanel({
       q.includes('접수') || q.includes('신청') || q.includes('발급') || q.includes('등재');
 
     // 질문형이 아니면서 + 문서/접수 키워드와 실행 의도가 함께 있을 때만 대화형 접수 시작!
-    if (
+   if (
+      (!isMaster || isExplicitNewIntake) &&
       !isOtherMenuTopic &&
       !isQuestionOrLookup &&
       ((hasDocTopic && (hasIntakeWord || hasExplicitCommand)) ||
@@ -845,7 +1076,9 @@ export default function RamosAiPanel({
 
     setTimeout(() => {
       setIsTyping(false);
-      if (intakeSession) {
+      if (issueSession) {
+        handleMasterIssueAnswer(trimmed);
+      } else if (intakeSession) {
         handleIntakeStepAnswer(trimmed);
       } else {
         handleGeneralQuery(trimmed);
@@ -889,10 +1122,17 @@ export default function RamosAiPanel({
   return (
     <div className="bg-[#0B1E3B] text-white rounded-2xl p-5 shadow-lg border border-blue-900/50 flex flex-col h-[560px] sticky top-24">
       {/* 숨겨진 증빙 파일 업로더 (피부양자 대화형 접수용) */}
-      <input
+    <input
         ref={chatFileInputRef}
         type="file"
         onChange={handleChatFileSelect}
+        className="hidden"
+      />
+      <input
+        ref={masterIssueFileRef}
+        type="file"
+        multiple
+        onChange={handleMasterChatFileSelect}
         className="hidden"
       />
 
@@ -1010,7 +1250,7 @@ export default function RamosAiPanel({
                 )}
 
                 {/* 질문 단계용 빠른 선택지 버튼 (마지막 메시지일 때만 활성) */}
-                {isLastMsg && intakeSession && msg.quickReplies?.length > 0 && (
+                {isLastMsg && (intakeSession || issueSession) && msg.quickReplies?.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {msg.quickReplies.map((qr, i) => (
                       <button
@@ -1060,6 +1300,51 @@ export default function RamosAiPanel({
                       <XCircle className="w-3.5 h-3.5" />
                       <span>취소</span>
                     </button>
+                  </div>
+                )}
+
+                {/* [MASTER 전용] 채팅창 내 증명서 파일 첨부 및 발급 완료 버튼 */}
+                {isLastMsg && issueSession?.step === 'UPLOAD_OR_CONFIRM' && (msg.needMasterIssueFile || msg.canConfirmMasterIssue) && (
+                  <div className="mt-3 pt-2.5 border-t border-white/15 space-y-2">
+                    {msg.needMasterIssueFile && (
+                      <button
+                        type="button"
+                        disabled={issueSession.processing}
+                        onClick={() => masterIssueFileRef.current?.click()}
+                        className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
+                      >
+                        <Paperclip className="w-3.5 h-3.5" />
+                        <span>
+                          {issueSession.files.length > 0
+                            ? `발급 파일 추가 첨부 (현재 ${issueSession.files.length}개)`
+                            : '발급 문서 파일 첨부하기'}
+                        </span>
+                      </button>
+                    )}
+
+                    {msg.canConfirmMasterIssue && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={issueSession.processing}
+                          onClick={() => completeMasterIssue('')}
+                          className="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1 shadow-sm transition cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>
+                            {issueSession.processing ? '처리 중...' : '발급 완료 및 회신하기'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={issueSession.processing}
+                          onClick={() => triggerPrompt('취소')}
+                          className="py-2 px-3 rounded-xl bg-white/10 hover:bg-rose-500/80 text-white text-xs font-bold transition cursor-pointer"
+                        >
+                          취소
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
