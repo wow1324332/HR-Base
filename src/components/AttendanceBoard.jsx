@@ -322,35 +322,30 @@ export default function AttendanceBoard({
                 />
               </button>
 
-              {/* 커스텀 드롭다운 팝오버 메뉴 */}
+            {/* 커스텀 드롭다운 팝오버 메뉴 */}
               {isMonthMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-44 bg-[#0B1E3B] rounded-xl shadow-xl overflow-hidden z-30 border border-[#16315c]">
-                  <div className="px-3 py-2 text-[10px] font-extrabold text-blue-200/80 border-b border-white/10">
-                    조회할 보고월 선택
-                  </div>
-                  <div className="custom-scrollbar bg-white p-1.5 max-h-56 overflow-y-auto space-y-0.5">
-                    {['ALL', ...availableMonths].map((ym) => {
-                      const isSelected = monthFilter === ym;
-                      return (
-                        <button
-                          key={ym}
-                          type="button"
-                          onClick={() => {
-                            setMonthFilter(ym);
-                            setIsMonthMenuOpen(false);
-                          }}
-                          className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${
-                            isSelected
-                              ? 'bg-blue-600 text-white font-extrabold shadow-xs'
-                              : 'text-slate-700 font-semibold hover:bg-blue-50 hover:text-[#0B1E3B]'
-                          }`}
-                        >
-                          <span>{ym === 'ALL' ? '전체 보고월' : formatMonthLabel(ym)}</span>
-                          {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="custom-scrollbar absolute right-0 mt-1.5 w-36 bg-white border border-slate-200 rounded-xl shadow-lg p-1 max-h-52 overflow-y-auto z-30">
+                  {['ALL', ...availableMonths].map((ym) => {
+                    const isSelected = monthFilter === ym;
+                    return (
+                      <button
+                        key={ym}
+                        type="button"
+                        onClick={() => {
+                          setMonthFilter(ym);
+                          setIsMonthMenuOpen(false);
+                        }}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-50 text-blue-700 font-extrabold'
+                            : 'text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        <span>{ym === 'ALL' ? '전체 보고월' : formatMonthLabel(ym)}</span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -397,47 +392,34 @@ export default function AttendanceBoard({
               }}
               className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-300/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group"
             >
-              {/* 좌측 요약 정보 */}
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
+             {/* 좌측 요약 정보 (심플 구성) */}
+              <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                 {item.status === 'PENDING' && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
-                    <Clock className="w-3 h-3" /> 본사 확인대기
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-amber-100 text-amber-800">
+                    확인대기
                   </span>
                 )}
                 {item.status === 'CONFIRMED' && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <CheckCircle2 className="w-3 h-3" /> 확인 완료
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-emerald-100 text-emerald-800">
+                    확인완료
                   </span>
                 )}
                 {item.status === 'REVISION' && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
-                    <AlertCircle className="w-3 h-3" /> 보완 요청됨
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-100 text-rose-700">
+                    보완요청
                   </span>
                 )}
 
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0B1E3B] bg-white px-2 py-0.5 rounded-md">
-                  <Building2 className="w-3 h-3 text-blue-600" />
+                <span className="text-xs font-bold text-[#0B1E3B] bg-white px-2 py-0.5 rounded-md">
                   {item.branch}
                 </span>
 
-                <span className="px-2.5 py-0.5 rounded-md bg-[#0B1E3B] text-white text-xs font-extrabold">
-                  {formatMonthLabel(item.targetMonth)} 정기보고
+                <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition">
+                  {formatMonthLabel(item.targetMonth)} 근태 · 연차 정기보고
                 </span>
 
-                {/* 등록된 파일 종류 배지 */}
-                {item.annualFileDataUrl && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 text-[11px] font-extrabold">
-                    <Paperclip className="w-3 h-3" /> 연차보고서
-                  </span>
-                )}
-                {item.attendanceFileDataUrl && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[11px] font-extrabold">
-                    <Paperclip className="w-3 h-3" /> 근태보고서
-                  </span>
-                )}
-
-                <span className="text-[11px] text-slate-500 ml-1">
-                  · 담당 {item.submitterName} ({formatDate(item.createdAtClient)})
+                <span className="text-[11px] text-slate-500">
+                  · {item.submitterName} ({formatDate(item.createdAtClient)})
                 </span>
               </div>
 
