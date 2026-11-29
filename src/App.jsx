@@ -12,6 +12,7 @@ import AttendanceBoard from './components/AttendanceBoard';
 import UserApprovalBoard from './components/UserApprovalBoard';
 import MemberManageBoard from './components/MemberManageBoard';
 import FloatingMessenger from './components/FloatingMessenger';
+import RamosAiPanel from './components/RamosAiPanel';
 import { COMPANY_INFO, ROLES } from './constants';
 
 export default function App() {
@@ -291,42 +292,22 @@ export default function App() {
             )}
           </section>
 
-          {/* 우측 고정형 AI 업무 비서 패널 (4칸) */}
+      {/* 우측 고정형 AI 업무 비서 패널 (4칸) */}
           <aside className="xl:col-span-4">
-            <div className="bg-[#0B1E3B] text-white rounded-2xl p-5 shadow-lg border border-blue-900/50 flex flex-col h-[530px] sticky top-24">
-              <div className="flex items-center gap-2.5 pb-4 border-b border-white/10">
-                <div className="p-2 bg-blue-600 rounded-xl shadow-sm">
-                  <Sparkles className="w-4 h-4 text-white" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold">Ramos AI 업무 비서</h3>
-                  <p className="text-[11px] text-blue-200/70">
-                    {isMaster
-                      ? '대기 건 브리핑 · 빠른 검색 지원'
-                      : '자연어 한 줄로 문서 신청 자동 실행'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex-1 py-4 text-xs text-blue-100/80 flex flex-col justify-center items-center text-center px-3">
-                <p className="bg-white/10 border border-white/10 rounded-xl p-3.5 leading-relaxed">
-                  💬 예시 명령어:
-                  <br />
-                  <span className="text-white font-semibold">
-                    "김민정님의 은행 제출용 재직증명서를 요청해줘"
-                  </span>
-                </p>
-              </div>
-
-              <div className="pt-3 border-t border-white/10">
-                <input
-                  type="text"
-                  disabled
-                  placeholder="AI 봇 연동 대기 중..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder-blue-200/40"
-                />
-              </div>
-            </div>
+            <RamosAiPanel
+              user={user}
+              scopedRequests={scopedRequests}
+              notices={notices}
+              scopedAttendance={scopedAttendance}
+              pendingUserCount={pendingUserCount}
+              onNavigate={setActiveMenu}
+              onOpenRequestModal={(prefillData) =>
+                setExternalFormModal({
+                  isOpen: true,
+                  prefill: prefillData,
+                })
+              }
+            />
           </aside>
         </main>
       </div>
