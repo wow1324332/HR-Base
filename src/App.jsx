@@ -8,6 +8,7 @@ import Sidebar from './components/Sidebar';
 import DashboardHome from './components/DashboardHome';
 import RequestBoard from './components/RequestBoard';
 import UserApprovalBoard from './components/UserApprovalBoard';
+import MemberManageBoard from './components/MemberManageBoard';
 import { COMPANY_INFO, ROLES } from './constants';
 
 export default function App() {
@@ -128,7 +129,8 @@ export default function App() {
   const menuTitleMap = {
     dashboard: '통합 대시보드',
     requests: isMaster ? '전 사업장 문서 접수 · 발급 관리' : `${user.branch} 문서 신청 · 수령`,
-    users: '사업장 계정 승인 관리',
+    'user-approval': '회원 관리 · 가입 승인 관리',
+    'user-list': '회원 관리 · 가입 회원 정보',
   };
 
   return (
@@ -182,8 +184,12 @@ export default function App() {
               />
             )}
 
-          {activeMenu === 'users' && isMaster && (
+          {activeMenu === 'user-approval' && isMaster && (
               <UserApprovalBoard memberUsers={memberUsers} />
+            )}
+
+            {activeMenu === 'user-list' && isMaster && (
+              <MemberManageBoard memberUsers={memberUsers} />
             )}
           </section>
 
