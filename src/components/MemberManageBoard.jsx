@@ -164,7 +164,7 @@ export default function MemberManageBoard({ memberUsers }) {
           approvedUsers.map((member) => (
             <div
               key={member.id}
-              className="p-4 rounded-xl bg-slate-50/90 hover:bg-slate-100/80 border border-slate-200/80 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-200 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
