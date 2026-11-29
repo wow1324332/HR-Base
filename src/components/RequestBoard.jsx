@@ -205,22 +205,22 @@ export default function RequestBoard({
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-      {/* 보드 상단 헤더 & 필터/신청 버튼 */}
-      <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    {/* 보드 상단 헤더 & 필터/신청 버튼 */}
+      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
-            {isMaster ? '전 지사 문서 신청 통합 관리' : `${user.branch} 문서 신청 내역`}
+            {isMaster ? '전 사업장 문서 신청 통합 관리' : `${user.branch} 문서 신청 내역`}
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-600 mt-0.5">
             {isMaster
-              ? '지사에서 접수된 신청 건을 확인하고 해당 문서 파일을 첨부해 발급 처리합니다.'
+              ? '사업장에서 접수된 신청 건을 확인하고 해당 문서 파일을 첨부해 발급 처리합니다.'
               : '신청한 문서의 실시간 처리 현황을 확인하고 발급 완료된 문서를 다운로드합니다.'}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           {/* 필터 버튼 */}
-          <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-bold">
+          <div className="flex bg-blue-950/10 p-1 rounded-xl text-xs font-bold">
             {[
               { key: 'ALL', label: '전체' },
               { key: 'PENDING', label: '대기중' },
