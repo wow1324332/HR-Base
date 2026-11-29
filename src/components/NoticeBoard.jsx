@@ -1,0 +1,635 @@
+// src/components/NoticeBoard.jsx
+import React, { useState, useEffect } from 'react';
+import {
+  collection,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  query,
+  orderBy,
+  serverTimestamp,
+  increment,
+} from 'firebase/firestore';
+import {
+  Megaphone,
+  Plus,
+  Pin,
+  Search,
+  MessageCircle,
+  Pencil,
+  Trash2,
+  X,
+  Send,
+  Building2,
+} from 'lucide-react';
+import { db } from '../firebaseConfig';
+import { ROLES } from '../constants';
+
+export default function NoticeBoard({ user }) {
+  const isMaster = user.role === ROLES.MASTER;
+
+  const [notices, setNotices] = useState([]);
+  const [searchKeyword, setSearchKeyword] = useState('');
+
+  // 공지 상세 열람 모달 & 댓글 상태
+  const [detailNotice, setDetailNotice] = useState(null);
+  const [comments, setComments] = useState([]);
+  const [commentText, setCommentText] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
+
+  // [MASTER 전용] 공지 등록/수정 모달 상태
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingNotice, setEditingNotice] = useState(null);
+  const [form, setForm] = useState({
+    title: '',
+    content: '',
+    isPinned: false,
+  });
+  const [savingNotice, setSavingNotice] = useState(false);
+
+  // 1. 공지사항 목록 실시간 구독 (상단 고정 우선 -> 최신순 정렬)
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, 'hr_notices'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => {
+          if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
+            return a.isPinned ? -1 : 1;
+          }
+          return (b.createdAtClient || 0) - (a.createdAtClient || 0);
+        });
+      setNotices(list);
+
+      // 열려 있는 상세 모달 데이터 최신화 동기화
+      setDetailNotice((prev) => {
+        if (!prev) return null;
+        return list.find((item) => item.id === prev.id) || null;
+      });
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // 2. 선택된 공지사항의 실시간 댓글 구독
+  useEffect(() => {
+    if (!detailNotice?.id) {
+      setComments([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'hr_notices', detailNotice.id, 'comments'),
+      orderBy('createdAtClient', 'asc')
+    );
+
+    const unsubscribe = onSnapshot(q, (snap) => {
+      setComments(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    return () => unsubscribe();
+  }, [detailNotice?.id]);
+
+  // [MASTER] 새 공지 작성 모달 열기
+  const openCreateModal = () => {
+    setEditingNotice(null);
+    setForm({ title: '', content: '', isPinned: false });
+    setIsFormOpen(true);
+  };
+
+  // [MASTER] 기존 공지 수정 모달 열기
+  const openEditModal = (target) => {
+    setEditingNotice(target);
+    setForm({
+      title: target.title || '',
+      content: target.content || '',
+      isPinned: Boolean(target.isPinned),
+    });
+    setIsFormOpen(true);
+  };
+
+  // [MASTER] 공지사항 등록 및 수정 저장
+  const handleSaveNotice = async (e) => {
+    e.preventDefault();
+    if (!isMaster) return;
+    if (!form.title.trim() || !form.content.trim()) return;
+
+    setSavingNotice(true);
+    try {
+      if (editingNotice) {
+        await updateDoc(doc(db, 'hr_notices', editingNotice.id), {
+          title: form.title.trim(),
+          content: form.content.trim(),
+          isPinned: form.isPinned,
+          updatedAtClient: Date.now(),
+        });
+      } else {
+        await addDoc(collection(db, 'hr_notices'), {
+          title: form.title.trim(),
+          content: form.content.trim(),
+          isPinned: form.isPinned,
+          authorName: user.name,
+          authorBranch: user.branch,
+          commentCount: 0,
+          createdAt: serverTimestamp(),
+          createdAtClient: Date.now(),
+        });
+      }
+      setIsFormOpen(false);
+      setEditingNotice(null);
+    } catch (err) {
+      console.error(err);
+      alert('공지사항 저장 중 오류가 발생했습니다.');
+    } finally {
+      setSavingNotice(false);
+    }
+  };
+
+  // [MASTER] 공지사항 삭제
+  const handleDeleteNotice = async (target) => {
+    if (!isMaster) return;
+    if (!window.confirm(`[${target.title}] 공지사항을 삭제하시겠습니까?`)) return;
+
+    try {
+      await deleteDoc(doc(db, 'hr_notices', target.id));
+      if (detailNotice?.id === target.id) {
+        setDetailNotice(null);
+      }
+    } catch (err) {
+      console.error(err);
+      alert('공지사항 삭제 중 오류가 발생했습니다.');
+    }
+  };
+
+  // [공통] 댓글 등록
+  const handleAddComment = async (e) => {
+    e.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed || !detailNotice || submittingComment) return;
+
+    setSubmittingComment(true);
+    try {
+      await addDoc(collection(db, 'hr_notices', detailNotice.id, 'comments'), {
+        authorKey: user.empNo || user.uid,
+        authorName: user.name,
+        authorBranch: user.branch,
+        authorRole: user.role,
+        text: trimmed,
+        createdAt: serverTimestamp(),
+        createdAtClient: Date.now(),
+      });
+
+      await updateDoc(doc(db, 'hr_notices', detailNotice.id), {
+        commentCount: increment(1),
+      });
+
+      setCommentText('');
+    } catch (err) {
+      console.error(err);
+      alert('댓글 등록 중 오류가 발생했습니다.');
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  // 댓글 삭제 (MASTER는 전체 삭제 가능, MEMBER는 본인 댓글만 삭제 가능)
+  const handleDeleteComment = async (comment) => {
+    const myKey = user.empNo || user.uid;
+    if (!isMaster && comment.authorKey !== myKey) return;
+    if (!window.confirm('이 댓글을 삭제하시겠습니까?')) return;
+
+    try {
+      await deleteDoc(
+        doc(db, 'hr_notices', detailNotice.id, 'comments', comment.id)
+      );
+      await updateDoc(doc(db, 'hr_notices', detailNotice.id), {
+        commentCount: increment(-1),
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const visibleNotices = notices.filter((n) => {
+    if (!searchKeyword.trim()) return true;
+    const kw = searchKeyword.trim().toLowerCase();
+    return (
+      n.title?.toLowerCase().includes(kw) ||
+      n.content?.toLowerCase().includes(kw)
+    );
+  });
+
+  const formatDate = (ms) => {
+    if (!ms) return '방금 전';
+    const d = new Date(ms);
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(
+      d.getDate()
+    ).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(
+      d.getMinutes()
+    ).padStart(2, '0')}`;
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+      {/* 보드 상단 블루 헤더 */}
+      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
+            전 사업장 HR 공지사항
+          </h3>
+          <p className="text-xs text-slate-600 mt-0.5">
+            본사 HR 총괄 주요 지침 및 인사 일정 공지를 확인하고 댓글로 소통합니다.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* 검색창 */}
+          <div className="relative w-full sm:w-52">
+            <input
+              type="text"
+              value={searchKeyword}
+              onChange={(e) => setSearchKeyword(e.target.value)}
+              placeholder="공지 제목 · 내용 검색"
+              className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-blue-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+            <Search className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-2.5" />
+          </div>
+
+          {/* MASTER 전용: 공지 등록 버튼 */}
+          {isMaster && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>공지 등록</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 공지사항 목록 */}
+      <div className="p-5 space-y-3 min-h-[360px]">
+        {visibleNotices.length === 0 ? (
+          <div className="py-20 text-center px-4">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+              <Megaphone className="w-6 h-6" />
+            </div>
+            <p className="text-sm font-bold text-slate-700">
+              등록된 공지사항이 없습니다.
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              {isMaster
+                ? '우측 상단 [공지 등록] 버튼을 눌러 전 사업장에 새 공지를 전달해 보세요.'
+                : '본사에서 공지사항을 등록하면 이곳에 실시간으로 표시됩니다.'}
+            </p>
+          </div>
+        ) : (
+          visibleNotices.map((notice) => (
+            <div
+              key={notice.id}
+              onClick={() => setDetailNotice(notice)}
+              className={`p-4 rounded-xl transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group ${
+                notice.isPinned
+                  ? 'bg-blue-100/80 hover:bg-blue-200/70'
+                  : 'bg-slate-200/75 hover:bg-slate-300/70'
+              }`}
+            >
+              {/* 좌측 공지 제목 및 배지 */}
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                {notice.isPinned ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#0B1E3B] text-white">
+                    <Pin className="w-3 h-3 text-blue-300" /> 필독 공지
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-white text-slate-700">
+                    일반 공지
+                  </span>
+                )}
+
+                <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition truncate">
+                  {notice.title}
+                </span>
+
+                {(notice.commentCount || 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-extrabold">
+                    <MessageCircle className="w-3 h-3" />
+                    {notice.commentCount}
+                  </span>
+                )}
+              </div>
+
+              {/* 우측 작성일시 & MASTER 전용 빠른 수정/삭제 */}
+              <div
+                className="flex items-center gap-2 shrink-0"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span className="text-[11px] text-slate-500 font-semibold mr-1">
+                  {formatDate(notice.createdAtClient)}
+                </span>
+
+                {isMaster && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(notice)}
+                      title="공지 수정"
+                      className="p-1.5 rounded-xl bg-white hover:bg-blue-600 text-slate-600 hover:text-white transition cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteNotice(notice)}
+                      title="공지 삭제"
+                      className="p-1.5 rounded-xl bg-white hover:bg-rose-600 text-slate-600 hover:text-white transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* [모달 1] 공지사항 상세 열람 및 실시간 댓글 모달 (전체 회원 열람·댓글 가능) */}
+      {detailNotice && (
+        <div
+          onClick={() => setDetailNotice(null)}
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#0B1E3B] w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+          >
+            {/* 모달 헤더 */}
+            <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <Megaphone className="w-4 h-4 text-blue-400" />
+                <h4 className="text-sm font-extrabold tracking-tight">
+                  공지사항 상세 보기
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailNotice(null)}
+                className="text-blue-200 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* 본문 + 댓글 스크롤 영역 */}
+            <div className="bg-slate-100 p-5 space-y-4 overflow-y-auto flex-1">
+              {/* 공지 본문 카드 */}
+              <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-3">
+                <div className="pb-3 border-b border-slate-200 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    {detailNotice.isPinned && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0B1E3B] text-white text-[10px] font-extrabold">
+                        <Pin className="w-3 h-3 text-blue-300" /> 필독
+                      </span>
+                    )}
+                    <h3 className="text-base font-extrabold text-slate-900">
+                      {detailNotice.title}
+                    </h3>
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-semibold flex items-center gap-2">
+                    <span>작성자: {detailNotice.authorName} (본사 HR 총괄)</span>
+                    <span>·</span>
+                    <span>등록일시: {formatDate(detailNotice.createdAtClient)}</span>
+                  </div>
+                </div>
+
+                <div className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap min-h-[100px] py-1">
+                  {detailNotice.content}
+                </div>
+              </div>
+
+              {/* 댓글 목록 & 입력 섹션 */}
+              <div className="p-4 rounded-xl bg-slate-200/90 space-y-3">
+                <p className="text-xs font-extrabold text-[#0B1E3B] flex items-center gap-1.5">
+                  <MessageCircle className="w-4 h-4 text-blue-600" />
+                  댓글 ({comments.length})
+                </p>
+
+                {/* 댓글 리스트 */}
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                  {comments.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-4">
+                      첫 번째 확인 댓글이나 문의사항을 남겨보세요.
+                    </p>
+                  ) : (
+                    comments.map((c) => {
+                      const myKey = user.empNo || user.uid;
+                      const canDelete = isMaster || c.authorKey === myKey;
+                      const isCommentMaster = c.authorRole === ROLES.MASTER;
+
+                      return (
+                        <div
+                          key={c.id}
+                          className="bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 shadow-sm flex items-start justify-between gap-2"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                  isCommentMaster
+                                    ? 'bg-[#0B1E3B] text-white'
+                                    : 'bg-slate-200 text-[#0B1E3B]'
+                                }`}
+                              >
+                                <Building2 className="w-2.5 h-2.5" />
+                                {isCommentMaster ? '본사 총괄' : c.authorBranch}
+                              </span>
+                              <strong className="text-xs font-extrabold text-slate-900">
+                                {c.authorName}
+                              </strong>
+                              <span className="text-[10px] text-slate-400">
+                                {formatDate(c.createdAtClient)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-700 whitespace-pre-wrap break-words">
+                              {c.text}
+                            </p>
+                          </div>
+
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteComment(c)}
+                              title="댓글 삭제"
+                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* 댓글 입력 폼 */}
+                <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder="공지 확인 댓글이나 질문 사항을 입력하세요..."
+                    className="flex-1 px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal shadow-sm focus:outline-none focus:border-blue-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!commentText.trim() || submittingComment}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>등록</span>
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            {/* 모달 하단 바 (MASTER는 여기서 바로 수정·삭제 가능) */}
+            <div className="px-5 py-3.5 bg-slate-200/95 border-t border-slate-300/80 flex items-center justify-between shrink-0">
+              {isMaster ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailNotice;
+                      setDetailNotice(null);
+                      openEditModal(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#15325E] text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-blue-300" />
+                    <span>공지 수정</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteNotice(detailNotice)}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-600 text-slate-700 text-xs font-bold transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>삭제</span>
+                  </button>
+                </div>
+              ) : (
+                <div />
+              )}
+
+              <button
+                type="button"
+                onClick={() => setDetailNotice(null)}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* [모달 2] MASTER 전용 공지사항 등록 · 수정 모달 */}
+      {isFormOpen && isMaster && (
+        <div
+          onClick={() => setIsFormOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#0B1E3B] w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+          >
+            <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between shrink-0">
+              <h4 className="text-sm font-extrabold flex items-center gap-2">
+                <Megaphone className="w-4 h-4 text-blue-400" />
+                {editingNotice ? '공지사항 수정' : '새 공지사항 등록'}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setIsFormOpen(false)}
+                className="text-blue-200 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveNotice}
+              className="bg-slate-100 p-5 space-y-4 overflow-y-auto"
+            >
+              <div className="p-4 rounded-xl bg-slate-200/90 space-y-3">
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                    공지 제목 *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="공지사항 제목을 입력하세요"
+                    value={form.title}
+                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal shadow-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/25"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                    공지 내용 *
+                  </label>
+                  <textarea
+                    rows={7}
+                    required
+                    placeholder="전 사업장 담당자에게 전달할 공지 내용을 상세히 작성해 주세요."
+                    value={form.content}
+                    onChange={(e) => setForm({ ...form, content: e.target.value })}
+                    className="w-full px-3 py-2.5 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-medium placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/25 resize-none"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.isPinned}
+                    onChange={(e) => setForm({ ...form, isPinned: e.target.checked })}
+                    className="w-4 h-4 rounded border-slate-400 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span className="text-xs font-extrabold text-[#0B1E3B]">
+                    상단 필독 공지로 고정하기
+                  </span>
+                </label>
+              </div>
+
+              <div className="pt-1 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsFormOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingNotice}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {savingNotice
+                    ? '저장 중...'
+                    : editingNotice
+                    ? '수정사항 저장'
+                    : '공지사항 등록하기'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
