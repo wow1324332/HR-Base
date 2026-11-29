@@ -24,6 +24,7 @@ import {
   Search,
   Eye,
   EyeOff,
+  Ban,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
 import { DOC_CATEGORIES, ROLES, BRANCH_LIST } from '../constants';
@@ -245,8 +246,48 @@ export default function RequestBoard({
     } catch (err) {
       console.error(err);
       alert('처리 중 오류가 발생했습니다.');
-    } finally {
+} finally {
       setUploading(false);
+    }
+  };
+
+  // [MASTER] 발급 내역 보안 폐기 처리 (지사 계정 열람 및 다운로드 영구 차단)
+  const handleDiscard = async (req) => {
+    if (
+      !window.confirm(
+        `[${req.targetName} - ${req.docType}] 발급 건을 보안 폐기 처리하시겠습니까?\n\n폐기 시 사업장(MEMBER) 계정에서는 목록에만 회색으로 남고 상세 정보 열람 및 파일 다운로드가 즉시 차단됩니다.`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      await updateDoc(doc(db, 'hr_requests', req.id), {
+        isDiscarded: true,
+        discardedAtClient: Date.now(),
+        discardedBy: user.name,
+      });
+      if (detailReq?.id === req.id) {
+        setDetailReq((prev) => (prev ? { ...prev, isDiscarded: true } : null));
+      }
+    } catch (err) {
+      console.error(err);
+      alert('폐기 처리 중 오류가 발생했습니다.');
+    }
+  };
+
+  // [MASTER] 실수로 폐기한 건 열람 권한 복구 (선택 보조 기능)
+  const handleRestoreDiscard = async (req) => {
+    if (!window.confirm(`${req.targetName}님의 발급 건 열람 제한(폐기)을 해제하시겠습니까?`)) return;
+    try {
+      await updateDoc(doc(db, 'hr_requests', req.id), {
+        isDiscarded: false,
+      });
+      if (detailReq?.id === req.id) {
+        setDetailReq((prev) => (prev ? { ...prev, isDiscarded: false } : null));
+      }
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -392,43 +433,73 @@ export default function RequestBoard({
             </p>
           </div>
         ) : (
-         visibleRequests.map((req) => {
+        visibleRequests.map((req) => {
             const isEmploymentCert = req.docType === DOC_CATEGORIES[0];
+            const isDiscarded = Boolean(req.isDiscarded);
+            const isLockedForMember = !isMaster && isDiscarded;
+
             return (
               <div
                 key={req.id}
                 onClick={() => {
+                  if (isLockedForMember) return; // 지사 계정은 클릭 원천 차단
                   setRevealedRrnId(null);
                   setDetailReq(req);
                 }}
-                className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-300/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group"
+                className={`p-4 rounded-xl transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  isLockedForMember
+                    ? 'bg-slate-200/50 opacity-60 cursor-not-allowed select-none'
+                    : isDiscarded
+                    ? 'bg-slate-200/60 hover:bg-slate-300/60 cursor-pointer group'
+                    : 'bg-slate-200/75 hover:bg-slate-300/70 cursor-pointer group'
+                }`}
               >
-                {/* 좌측 최소한의 식별 정보만 심플하게 노출 */}
+                {/* 좌측 최소한의 식별 정보 */}
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  {req.status === 'PENDING' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
-                      <Clock className="w-3 h-3" /> 접수·대기중
+                  {isDiscarded ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-slate-300 text-slate-600 border border-slate-400/50">
+                      <Ban className="w-3 h-3" /> 보안 폐기됨
                     </span>
-                  )}
-                  {req.status === 'COMPLETED' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                      <CheckCircle2 className="w-3 h-3" /> 발급·처리완료
-                    </span>
-                  )}
-                  {req.status === 'REJECTED' && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
-                      <XCircle className="w-3 h-3" /> 반려됨
-                    </span>
+                  ) : (
+                    <>
+                      {req.status === 'PENDING' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
+                          <Clock className="w-3 h-3" /> 접수·대기중
+                        </span>
+                      )}
+                      {req.status === 'COMPLETED' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+                          <CheckCircle2 className="w-3 h-3" /> 발급·처리완료
+                        </span>
+                      )}
+                      {req.status === 'REJECTED' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
+                          <XCircle className="w-3 h-3" /> 반려됨
+                        </span>
+                      )}
+                    </>
                   )}
 
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0B1E3B] bg-white px-2 py-0.5 rounded-md">
-                    <Building2 className="w-3 h-3 text-blue-600" />
+                  <span
+                    className={`inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-md ${
+                      isLockedForMember
+                        ? 'bg-slate-300/70 text-slate-500'
+                        : 'bg-white text-[#0B1E3B]'
+                    }`}
+                  >
+                    <Building2
+                      className={`w-3 h-3 ${
+                        isLockedForMember ? 'text-slate-400' : 'text-blue-600'
+                      }`}
+                    />
                     {req.branch}
                   </span>
 
                   <span
                     className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md ${
-                      isEmploymentCert
+                      isLockedForMember
+                        ? 'bg-slate-400 text-white'
+                        : isEmploymentCert
                         ? 'bg-[#0B1E3B] text-white'
                         : 'bg-indigo-600 text-white'
                     }`}
@@ -436,7 +507,13 @@ export default function RequestBoard({
                     {req.docType}
                   </span>
 
-                  <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition">
+                  <span
+                    className={`text-sm font-extrabold transition ${
+                      isLockedForMember
+                        ? 'text-slate-500 line-through decoration-slate-400'
+                        : 'text-slate-900 group-hover:text-blue-800'
+                    }`}
+                  >
                     {req.targetName}
                   </span>
 
@@ -445,31 +522,52 @@ export default function RequestBoard({
                   </span>
                 </div>
 
-                {/* 우측 상세 열람 안내 & 빠른 삭제 버튼 */}
+                {/* 우측 버튼 영역 */}
                 <div
                   className="flex items-center gap-2 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRevealedRrnId(null);
-                      setDetailReq(req);
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-2xs transition cursor-pointer"
-                  >
-                    상세 열람
-                  </button>
+                  {isLockedForMember ? (
+                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-300/80 text-slate-500 text-xs font-bold cursor-not-allowed">
+                      <Ban className="w-3.5 h-3.5" />
+                      열람 불가 (폐기됨)
+                    </span>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRevealedRrnId(null);
+                          setDetailReq(req);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                      >
+                        상세 열람
+                      </button>
 
-                  {(isMaster || req.status === 'PENDING') && (
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(req.id)}
-                      title="내역 삭제"
-                      className="p-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                      {/* MASTER 전용: 발급 내역 화면에서 [폐기] 버튼 노출 */}
+                      {isMaster && isHistoryMode && !isDiscarded && (
+                        <button
+                          type="button"
+                          onClick={() => handleDiscard(req)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>폐기</span>
+                        </button>
+                      )}
+
+                      {(isMaster || req.status === 'PENDING') && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(req.id)}
+                          title="내역 완전 삭제"
+                          className="p-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -926,14 +1024,14 @@ export default function RequestBoard({
                 >
                   {uploading ? '처리 중...' : '처리 완료 및 회신'}
                 </button>
-</div>
+              </div>
             </form>
           </div>
         </div>
       )}
 
       {/* [모달 3] 항목 클릭 시 열리는 보안 상세 정보 열람 모달 */}
-      {detailReq && (
+      {detailReq && (isMaster || !detailReq.isDiscarded) && (
         <div
           onClick={() => {
             setDetailReq(null);
@@ -1190,6 +1288,27 @@ export default function RequestBoard({
                   >
                     반려
                   </button>
+                </div>
+              ) : isMaster && detailReq.status === 'COMPLETED' ? (
+                <div>
+                  {detailReq.isDiscarded ? (
+                    <button
+                      type="button"
+                      onClick={() => handleRestoreDiscard(detailReq)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-blue-50 text-blue-700 text-xs font-bold transition cursor-pointer"
+                    >
+                      <span>지사 열람 권한 복구</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleDiscard(detailReq)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>보안 폐기 (지사 열람 차단)</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div />
