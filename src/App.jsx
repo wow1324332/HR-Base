@@ -149,15 +149,16 @@ export default function App() {
 
       {/* 우측 메인 컨텐츠 컬럼 */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* 상단 슬림 페이지 헤더 */}
-        <header className="h-16 bg-white border-b border-slate-200/80 px-6 flex items-center justify-between sticky top-0 z-20">
-          <div>
-            <h1 className="text-base font-extrabold text-[#0B1E3B]">
+      {/* 상단 슬림 페이지 헤더 */}
+        <header className="h-20 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 px-6 flex items-center justify-between sticky top-0 z-20 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="w-1.5 h-5 rounded-full bg-blue-600" />
+            <h1 className="text-base font-extrabold text-[#0B1E3B] tracking-tight">
               {menuTitleMap[activeMenu]}
             </h1>
           </div>
-          <div className="text-xs text-slate-500 font-medium">
-            {COMPANY_INFO.koName} · <strong className="text-[#0B1E3B]">{user.branch}</strong>
+          <div className="px-3 py-1.5 rounded-xl bg-white/80 border border-blue-200/70 text-xs text-slate-600 font-semibold shadow-2xs">
+            {COMPANY_INFO.koName} · <strong className="text-blue-700">{user.branch}</strong>
           </div>
         </header>
 
