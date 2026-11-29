@@ -17,6 +17,7 @@ export default function Sidebar({
   isCollapsed,
   setIsCollapsed,
   pendingCount,
+  pendingUserCount,
   onLogout,
 }) {
   const isMaster = user.role === ROLES.MASTER;
@@ -39,6 +40,7 @@ export default function Sidebar({
       id: 'users',
       label: '계정 승인 관리',
       icon: UserCheck,
+      badge: pendingUserCount > 0 ? pendingUserCount : null,
       show: isMaster, // MASTER에게만 노출
     },
   ];
