@@ -1,5 +1,5 @@
 // src/components/NoticeBoard.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   collection,
   addDoc,
@@ -23,6 +23,8 @@ import {
   X,
   Send,
   Building2,
+  Paperclip,
+  Download,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
 import { ROLES } from '../constants';
@@ -47,6 +49,8 @@ export default function NoticeBoard({ user }) {
     content: '',
     isPinned: false,
   });
+  const [attachedFiles, setAttachedFiles] = useState([]);
+  const fileInputRef = useRef(null);
   const [savingNotice, setSavingNotice] = useState(false);
 
   // 1. 공지사항 목록 실시간 구독 (상단 고정 우선 -> 최신순 정렬)
@@ -91,10 +95,38 @@ export default function NoticeBoard({ user }) {
     return () => unsubscribe();
   }, [detailNotice?.id]);
 
+// [MASTER] 첨부 파일 선택 핸들러 (다중 첨부 지원, 합계 650KB 이하)
+  const handleFileSelect = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const totalNewSize = files.reduce((acc, f) => acc + f.size, 0);
+    if (totalNewSize > 650 * 1024) {
+      alert('첨부 파일 합계 용량은 650KB 이하로 등록해 주세요.');
+      e.target.value = '';
+      return;
+    }
+
+    Promise.all(
+      files.map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve({ name: file.name, dataUrl: reader.result });
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((loaded) => {
+      setAttachedFiles((prev) => [...prev, ...loaded]);
+      e.target.value = '';
+    });
+  };
+
   // [MASTER] 새 공지 작성 모달 열기
   const openCreateModal = () => {
     setEditingNotice(null);
     setForm({ title: '', content: '', isPinned: false });
+    setAttachedFiles([]);
     setIsFormOpen(true);
   };
 
@@ -102,10 +134,11 @@ export default function NoticeBoard({ user }) {
   const openEditModal = (target) => {
     setEditingNotice(target);
     setForm({
-      title: target.title || '',
-      content: target.content || '',
+      title: (target.title || '').slice(0, 40),
+      content: (target.content || '').slice(0, 1000),
       isPinned: Boolean(target.isPinned),
     });
+    setAttachedFiles(Array.isArray(target.attachments) ? target.attachments : []);
     setIsFormOpen(true);
   };
 
@@ -113,22 +146,27 @@ export default function NoticeBoard({ user }) {
   const handleSaveNotice = async (e) => {
     e.preventDefault();
     if (!isMaster) return;
-    if (!form.title.trim() || !form.content.trim()) return;
+
+    const trimmedTitle = form.title.trim().slice(0, 40);
+    const trimmedContent = form.content.trim().slice(0, 1000);
+    if (!trimmedTitle || !trimmedContent) return;
 
     setSavingNotice(true);
     try {
       if (editingNotice) {
         await updateDoc(doc(db, 'hr_notices', editingNotice.id), {
-          title: form.title.trim(),
-          content: form.content.trim(),
+          title: trimmedTitle,
+          content: trimmedContent,
           isPinned: form.isPinned,
+          attachments: attachedFiles,
           updatedAtClient: Date.now(),
         });
       } else {
         await addDoc(collection(db, 'hr_notices'), {
-          title: form.title.trim(),
-          content: form.content.trim(),
+          title: trimmedTitle,
+          content: trimmedContent,
           isPinned: form.isPinned,
+          attachments: attachedFiles,
           authorName: user.name,
           authorBranch: user.branch,
           commentCount: 0,
@@ -138,9 +176,10 @@ export default function NoticeBoard({ user }) {
       }
       setIsFormOpen(false);
       setEditingNotice(null);
+      setAttachedFiles([]);
     } catch (err) {
       console.error(err);
-      alert('공지사항 저장 중 오류가 발생했습니다.');
+      alert('공지사항 저장 중 오류가 발생했습니다. 첨부파일 용량을 확인해 주세요.');
     } finally {
       setSavingNotice(false);
     }
@@ -313,6 +352,13 @@ export default function NoticeBoard({ user }) {
                   {notice.title}
                 </span>
 
+                {notice.attachments?.length > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-white text-[10px] font-extrabold shrink-0">
+                    <Paperclip className="w-3 h-3" />
+                    {notice.attachments.length}
+                  </span>
+                )}
+
                 {(notice.commentCount || 0) > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-extrabold">
                     <MessageCircle className="w-3 h-3" />
@@ -408,6 +454,29 @@ export default function NoticeBoard({ user }) {
                 <div className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap min-h-[100px] py-1">
                   {detailNotice.content}
                 </div>
+
+                {/* 첨부 파일 다운로드 영역 */}
+                {detailNotice.attachments?.length > 0 && (
+                  <div className="pt-3 border-t border -slate-200 space-y-2">
+                    <p className="text-[11px] font-extrabold text-[#0B1E3B] flex items-center gap-1">
+                      <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                      첨부파일 ({detailNotice.attachments.length})
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {detailNotice.attachments.map((file, idx) => (
+                        <a
+                          key={idx}
+                          href={file.dataUrl}
+                          download={file.name}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-800 hover:text-white border border-blue-200 text-xs font-extrabold transition"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span className="max-w-[220px] truncate">{file.name}</span>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 댓글 목록 & 입력 섹션 */}
@@ -564,33 +633,111 @@ export default function NoticeBoard({ user }) {
               onSubmit={handleSaveNotice}
               className="bg-slate-100 p-5 space-y-4 overflow-y-auto"
             >
-              <div className="p-4 rounded-xl bg-slate-200/90 space-y-3">
+              <div className="p-4 rounded-xl bg-slate-200/90 space-y-3.5">
+                {/* 공지 제목 (최대 40자 + 실시간 카운터) */}
                 <div>
-                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                    공지 제목 *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-extrabold text-slate-700">
+                      공지 제목 *
+                    </label>
+                    <span
+                      className={`text-[11px] font-mono font-bold ${
+                        form.title.length >= 40 ? 'text-rose-600' : 'text-slate-500'
+                      }`}
+                    >
+                      {form.title.length} / 40자
+                    </span>
+                  </div>
                   <input
                     type="text"
                     required
-                    placeholder="공지사항 제목을 입력하세요"
+                    maxLength={40}
+                    placeholder="공지사항 제목을 입력하세요 (최대 40자)"
                     value={form.title}
-                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, title: e.target.value.slice(0, 40) })
+                    }
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal shadow-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/25"
                   />
                 </div>
 
+                {/* 공지 내용 (최대 1000자 + 실시간 카운터) */}
                 <div>
-                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                    공지 내용 *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-extrabold text-slate-700">
+                      공지 내용 *
+                    </label>
+                    <span
+                      className={`text-[11px] font-mono font-bold ${
+                        form.content.length >= 1000 ? 'text-rose-600' : 'text-slate-500'
+                      }`}
+                    >
+                      {form.content.length} / 1000자
+                    </span>
+                  </div>
                   <textarea
-                    rows={7}
+                    rows={6}
                     required
-                    placeholder="전 사업장 담당자에게 전달할 공지 내용을 상세히 작성해 주세요."
+                    maxLength={1000}
+                    placeholder="전 사업장 담당자에게 전달할 공지 내용을 작성해 주세요. (최대 1000자)"
                     value={form.content}
-                    onChange={(e) => setForm({ ...form, content: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, content: e.target.value.slice(0, 1000) })
+                    }
                     className="w-full px-3 py-2.5 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-medium placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/25 resize-none"
                   />
+                </div>
+
+                {/* 첨부 파일 업로드 영역 */}
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                    첨부 파일 (선택 · 다중 첨부 가능)
+                  </label>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    onChange={handleFileSelect}
+                    className="hidden"
+                  />
+                  <div
+                    onClick={() => fileInputRef.current?.click()}
+                    className="border-2 border-dashed border-blue-400 hover:border-blue-600 bg-white rounded-xl p-3 text-center cursor-pointer shadow-sm transition"
+                  >
+                    <Paperclip className="w-4 h-4 text-blue-600 mx-auto mb-1" />
+                    <p className="text-xs font-bold text-slate-800">
+                      클릭하여 양식 · 안내문 파일 추가
+                    </p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      합계 650KB 이하의 문서 또는 이미지 파일 첨부 가능
+                    </p>
+                  </div>
+
+                  {attachedFiles.length > 0 && (
+                    <div className="mt-2 space-y-1.5">
+                      {attachedFiles.map((f, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between bg-white border border-slate-300 px-3 py-1.5 rounded-lg text-xs shadow-2xs"
+                        >
+                          <span className="font-bold text-blue-700 truncate">
+                            {f.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttachedFiles((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer ml-2 shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <label className="flex items-center gap-2 pt-1 cursor-pointer">
