@@ -1,9 +1,10 @@
 // src/components/Sidebar.jsx
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
   FileSpreadsheet,
-  UserCheck,
+  Users,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   LogOut,
@@ -21,6 +22,29 @@ export default function Sidebar({
   onLogout,
 }) {
   const isMaster = user.role === ROLES.MASTER;
+  const isUserSectionActive =
+    activeMenu === 'user-approval' || activeMenu === 'user-list';
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(isUserSectionActive);
+
+  // 회원 관리 하위 메뉴가 활성화되면 아코디언도 열린 상태 유지
+  useEffect(() => {
+    if (isUserSectionActive) {
+      setIsUserMenuOpen(true);
+    }
+  }, [isUserSectionActive]);
+
+  // '회원 관리' 상위 메뉴 클릭 시: 접혀 있으면 폴딩을 풀고 하위 메뉴 오픈
+  const handleUserGroupClick = () => {
+    if (isCollapsed) {
+      setIsCollapsed(false);
+      setIsUserMenuOpen(true);
+      if (!isUserSectionActive) {
+        setActiveMenu('user-approval');
+      }
+      return;
+    }
+    setIsUserMenuOpen((prev) => !prev);
+  };
 
   const menuItems = [
     {
@@ -35,13 +59,6 @@ export default function Sidebar({
       icon: FileSpreadsheet,
       badge: pendingCount > 0 ? pendingCount : null,
       show: true,
-    },
-    {
-      id: 'users',
-      label: '계정 승인 관리',
-      icon: UserCheck,
-      badge: pendingUserCount > 0 ? pendingUserCount : null,
-      show: isMaster, // MASTER에게만 노출
     },
   ];
 
@@ -109,7 +126,7 @@ export default function Sidebar({
           </div>
         </div>
 
-        {/* 네비게이션 메뉴 리스트 */}
+{/* 네비게이션 메뉴 리스트 */}
         <nav className="p-3 space-y-1.5">
           {menuItems
             .filter((item) => item.show)
@@ -151,6 +168,91 @@ export default function Sidebar({
                 </button>
               );
             })}
+
+          {/* MASTER 전용: 회원 관리 (클릭 시 폴딩 해제 + 하위 2개 메뉴 펼침) */}
+          {isMaster && (
+            <div className="pt-0.5">
+              <button
+                type="button"
+                onClick={handleUserGroupClick}
+                title={isCollapsed ? '회원 관리' : ''}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  isUserSectionActive && isCollapsed
+                    ? 'bg-blue-600 text-white shadow-md'
+                    : isUserSectionActive
+                    ? 'bg-white/10 text-white'
+                    : 'text-blue-100/75 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <div
+                  className={`flex items-center gap-3 ${
+                    isCollapsed ? 'mx-auto relative' : ''
+                  }`}
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                  {!isCollapsed && <span>회원 관리</span>}
+                  {isCollapsed && pendingUserCount > 0 && (
+                    <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-amber-400" />
+                  )}
+                </div>
+
+                {!isCollapsed && (
+                  <div className="flex items-center gap-1.5">
+                    {pendingUserCount > 0 && (
+                      <span className="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-amber-500 text-slate-950">
+                        {pendingUserCount}
+                      </span>
+                    )}
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-blue-300/80 transition-transform duration-200 ${
+                        isUserMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </div>
+                )}
+              </button>
+
+              {/* 펼쳐진 상태에서만 노출되는 하위 메뉴 2종 */}
+              {!isCollapsed && isUserMenuOpen && (
+                <div className="mt-1 ml-4 pl-3 border-l border-blue-800/70 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('user-approval')}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      activeMenu === 'user-approval'
+                        ? 'bg-blue-600 text-white font-bold shadow-sm'
+                        : 'text-blue-200/70 hover:bg-white/5 hover:text-white'
+                    }`}
+                  >
+                    <span>가입 승인 관리</span>
+                    {pendingUserCount > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 text-[10px] font-extrabold rounded-full ${
+                          activeMenu === 'user-approval'
+                            ? 'bg-white text-blue-700'
+                            : 'bg-amber-500/90 text-slate-950'
+                        }`}
+                      >
+                        {pendingUserCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('user-list')}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      activeMenu === 'user-list'
+                        ? 'bg-blue-600 text-white font-bold shadow-sm'
+                        : 'text-blue-200/70 hover:bg-white/5 hover:text-white'
+                    }`}
+                  >
+                    <span>가입 회원 정보</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </nav>
       </div>
 
