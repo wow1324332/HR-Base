@@ -80,6 +80,8 @@ export default function AttendanceBoard({
   // 상세 열람 및 MASTER 확인 처리 모달 상태
   const [detailItem, setDetailItem] = useState(null);
   const [masterComment, setMasterComment] = useState('');
+  const [isRevisionMode, setIsRevisionMode] = useState(false);
+  const revisionInputRef = useRef(null);
   const [processing, setProcessing] = useState(false);
 
   // 등록된 데이터에서 선택 가능한 연월 목록 추출 (최신순)
@@ -170,13 +172,15 @@ export default function AttendanceBoard({
     }
   };
 
-  // [MASTER] 보완(재업로드) 요청 처리
+  // [MASTER] 보완(재업로드) 요청 처리 (브라우저 기본 prompt 제거)
   const handleRequestRevision = async (target) => {
     if (!isMaster || !target) return;
-    const reason =
-      masterComment.trim() ||
-      window.prompt('보완 요청 사유를 입력해 주세요:', '누락된 내역 확인 후 재등록 바랍니다.');
-    if (reason === null) return;
+    const reason = masterComment.trim();
+    if (!reason) {
+      setIsRevisionMode(true);
+      setTimeout(() => revisionInputRef.current?.focus(), 50);
+      return;
+    }
 
     setProcessing(true);
     try {
@@ -186,6 +190,7 @@ export default function AttendanceBoard({
       });
       setDetailItem(null);
       setMasterComment('');
+      setIsRevisionMode(false);
     } catch (err) {
       console.error(err);
     } finally {
@@ -791,9 +796,15 @@ export default function AttendanceBoard({
                 </div>
               </div>
 
-              {/* 전달 메모 및 본사 피드백 */}
+              /* 전달 메모 및 본사 피드백 */}
               {(detailItem.memo || detailItem.masterComment || isMaster) && (
-                <div className="p-4 rounded-xl bg-blue-100/80 border border-blue-200 space-y-2.5">
+                <div
+                  className={`p-4 rounded-xl border space-y-2.5 transition ${
+                    isRevisionMode
+                      ? 'bg-rose-50 border-rose-300'
+                      : 'bg-blue-100/80 border-blue-200'
+                  }`}
+                >
                   {detailItem.memo && (
                     <div className="bg-white border border-slate-300 rounded-xl px-3 py-2 shadow-sm">
                       <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
@@ -805,15 +816,30 @@ export default function AttendanceBoard({
 
                   {isMaster && detailItem.status !== 'CONFIRMED' ? (
                     <div>
-                      <label className="block text-[11px] font-extrabold text-[#0B1E3B] mb-1">
-                        본사 확인 코멘트 / 보완 지시사항 (선택)
+                      <label
+                        className={`block text-[11px] font-extrabold mb-1 ${
+                          isRevisionMode ? 'text-rose-700' : 'text-[#0B1E3B]'
+                        }`}
+                      >
+                        {isRevisionMode
+                          ? '보완 요청 사유 입력 (필수) *'
+                          : '본사 확인 코멘트 / 보완 지시사항 (선택)'}
                       </label>
                       <input
+                        ref={revisionInputRef}
                         type="text"
-                        placeholder="예: 11월 연차·근태 이상 없이 확인 완료했습니다."
+                        placeholder={
+                          isRevisionMode
+                            ? '사업장에 전달할 보완·재등록 사유를 입력해 주세요.'
+                            : '예: 연차·근태 이상 없이 확인 완료했습니다.'
+                        }
                         value={masterComment}
                         onChange={(e) => setMasterComment(e.target.value)}
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-semibold shadow-sm focus:outline-none focus:border-blue-600"
+                        className={`w-full px-3 py-2 text-xs bg-white border rounded-xl text-slate-900 font-semibold shadow-sm focus:outline-none ${
+                          isRevisionMode
+                            ? 'border-rose-400 ring-2 ring-rose-500/20 focus:border-rose-600'
+                            : 'border-slate-300 focus:border-blue-600'
+                        }`}
                       />
                     </div>
                   ) : (
@@ -835,32 +861,63 @@ export default function AttendanceBoard({
             {/* 하단 버튼 바 */}
             <div className="px-5 py-3.5 bg-slate-200/95 border-t border-slate-300/80 flex items-center justify-between shrink-0">
               {isMaster && detailItem.status !== 'CONFIRMED' ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={() => handleConfirmReport(detailItem)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#15325E] text-white text-xs font-extrabold shadow-sm transition cursor-pointer disabled:opacity-50"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>확인 완료 처리</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={() => handleRequestRevision(detailItem)}
-                    className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-600 text-slate-700 text-xs font-bold transition cursor-pointer"
-                  >
-                    보완 요청
-                  </button>
-                </div>
+                isRevisionMode ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={processing || !masterComment.trim()}
+                      onClick={() => handleRequestRevision(detailItem)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer disabled:opacity-40"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      <span>보완 요청 전송</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsRevisionMode(false)}
+                      className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-600 text-xs font-bold transition cursor-pointer"
+                    >
+                      취소
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => handleConfirmReport(detailItem)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#15325E] text-white text-xs font-extrabold shadow-sm transition cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>확인 완료 처리</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => {
+                        if (masterComment.trim()) {
+                          handleRequestRevision(detailItem);
+                        } else {
+                          setIsRevisionMode(true);
+                          setTimeout(() => revisionInputRef.current?.focus(), 50);
+                        }
+                      }}
+                      className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-600 text-slate-700 text-xs font-bold transition cursor-pointer"
+                    >
+                      보완 요청
+                    </button>
+                  </div>
+                )
               ) : (
                 <div />
               )}
 
               <button
                 type="button"
-                onClick={() => setDetailItem(null)}
+                onClick={() => {
+                  setDetailItem(null);
+                  setIsRevisionMode(false);
+                }}
                 className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
               >
                 닫기
