@@ -838,7 +838,7 @@ export default function AttendanceBoard({
                 </div>
               </div>
 
-              /* 전달 메모 및 본사 피드백 */}
+              {/* 전달 메모 및 본사 피드백 */}
               {(detailItem.memo || detailItem.masterComment || isMaster) && (
                 <div
                   className={`p-4 rounded-xl border space-y-2.5 transition ${
@@ -946,10 +946,9 @@ export default function AttendanceBoard({
                       }}
                       className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-600 text-slate-700 text-xs font-bold transition cursor-pointer"
                     >
-                      보완 요청
+                    보완 요청
                     </button>
                   </div>
-               </div>
                 )
               ) : !isMaster && detailItem.status === 'REVISION' ? (
                 <button
