@@ -104,14 +104,14 @@ export default function MemberManageBoard({ memberUsers }) {
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-      {/* 상단 타이틀 & 사업장 필터 / 검색 */}
-      <div className="p-5 border-b border-slate-100 space-y-4">
+    {/* 상단 타이틀 & 사업장 필터 / 검색 */}
+      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-extrabold text-[#0B1E3B]">
               가입 회원 정보 관리
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-600 mt-0.5">
               승인 완료된 사업장 담당자 계정의 소속, 이름, 아이디 및 비밀번호를 수정·관리합니다.
             </p>
           </div>
@@ -123,14 +123,14 @@ export default function MemberManageBoard({ memberUsers }) {
               value={searchKeyword}
               onChange={(e) => setSearchKeyword(e.target.value)}
               placeholder="이름 또는 ID 검색"
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-blue-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+            <Search className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-2" />
           </div>
         </div>
 
         {/* 사업장 필터 탭 */}
-        <div className="flex flex-wrap bg-slate-100 p-1 rounded-xl text-xs font-bold w-fit gap-1">
+        <div className="flex flex-wrap bg-blue-950/10 p-1 rounded-xl text-xs font-bold w-fit gap-1">
           {['ALL', ...BRANCH_LIST].map((b) => (
             <button
               key={b}
