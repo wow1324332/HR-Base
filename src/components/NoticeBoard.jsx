@@ -675,17 +675,19 @@ export default function NoticeBoard({ user }) {
                       {form.content.length} / 1000자
                     </span>
                   </div>
-                  <textarea
-                    rows={6}
-                    required
-                    maxLength={1000}
-                    placeholder="전 사업장 담당자에게 전달할 공지 내용을 작성해 주세요. (최대 1000자)"
-                    value={form.content}
-                    onChange={(e) =>
-                      setForm({ ...form, content: e.target.value.slice(0, 1000) })
-                    }
-                    className="w-full px-3 py-2.5 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-medium placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/25 resize-none"
-                  />
+                  <div className="bg-white border border-slate-300 rounded-xl shadow-sm overflow-hidden focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/25 transition">
+                    <textarea
+                      rows={6}
+                      required
+                      maxLength={1000}
+                      placeholder="전 사업장 담당자에게 전달할 공지 내용을 작성해 주세요. (최대 1000자)"
+                      value={form.content}
+                      onChange={(e) =>
+                        setForm({ ...form, content: e.target.value.slice(0, 1000) })
+                      }
+                      className="custom-scrollbar w-full px-3 py-2.5 pr-2 text-xs bg-transparent text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none resize-none block"
+                    />
+                  </div>
                 </div>
 
                 {/* 첨부 파일 업로드 영역 */}
