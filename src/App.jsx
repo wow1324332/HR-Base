@@ -6,6 +6,7 @@ import LoginModal from './components/LoginModal';
 import LoadingTransition from './components/LoadingTransition';
 import Sidebar from './components/Sidebar';
 import DashboardHome from './components/DashboardHome';
+import NoticeBoard from './components/NoticeBoard';
 import RequestBoard from './components/RequestBoard';
 import UserApprovalBoard from './components/UserApprovalBoard';
 import MemberManageBoard from './components/MemberManageBoard';
@@ -130,6 +131,7 @@ export default function App() {
   const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
   const menuTitleMap = {
     dashboard: '통합 대시보드',
+    notices: '공지사항',
     'req-active': `${docGroupTitle} / ${isMaster ? '문서 접수 및 발급' : '문서 신청 및 진행'}`,
     'req-history': `${docGroupTitle} / 발급 내역`,
     'user-approval': '회원 관리 / 가입 승인 관리',
@@ -169,7 +171,7 @@ export default function App() {
         <main className="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 xl:grid-cols-12 gap-6">
           {/* 선택된 사이드바 메뉴에 따른 화면 전환 (좌측 8칸) */}
           <section className="xl:col-span-8">
-            {activeMenu === 'dashboard' && (
+          {activeMenu === 'dashboard' && (
               <DashboardHome
                 user={user}
                 scopedRequests={scopedRequests}
@@ -178,6 +180,8 @@ export default function App() {
                 onNavigate={setActiveMenu}
               />
             )}
+
+            {activeMenu === 'notices' && <NoticeBoard user={user} />}
 
             {activeMenu === 'req-active' && (
               <RequestBoard
