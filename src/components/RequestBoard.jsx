@@ -21,17 +21,20 @@ import {
   X,
   Building2,
   Paperclip,
+  Search,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
-import { DOC_CATEGORIES, ROLES } from '../constants';
+import { DOC_CATEGORIES, ROLES, BRANCH_LIST } from '../constants';
 
 export default function RequestBoard({
   user,
   requests,
+  mode = 'active', // 'active' (문서 접수 및 발급) | 'history' (발급 내역)
   externalFormModal,
   setExternalFormModal,
 }) {
   const isMaster = user.role === ROLES.MASTER;
+  const isHistoryMode = mode === 'history';
 
   // 신청 모달 상태 (AI 봇에서도 제어할 수 있도록 상위 state와 호환)
   const [localModalOpen, setLocalModalOpen] = useState(false);
@@ -53,8 +56,9 @@ export default function RequestBoard({
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef(null);
 
-  // 필터 탭 상태 ('ALL' | 'PENDING' | 'COMPLETED')
-  const [filter, setFilter] = useState('ALL');
+  // 사업장 필터 및 대상자 검색 상태
+  const [branchFilter, setBranchFilter] = useState('ALL');
+  const [searchKeyword, setSearchKeyword] = useState('');
 
   // 외부(AI 봇 등)에서 모달 오픈 요청 시 폼 동기화
   React.useEffect(() => {
@@ -186,13 +190,23 @@ export default function RequestBoard({
     }
   };
 
-  // 권한 및 탭 필터링 (MASTER는 전체 지사 조회, MEMBER는 본인 지사 건만 조회)
+  // 권한 + 메뉴 모드(접수/발급 vs 발급내역) + 사업장/검색어 필터링
   const visibleRequests = requests
     .filter((r) => (isMaster ? true : r.branch === user.branch))
+    .filter((r) =>
+      isHistoryMode ? r.status === 'COMPLETED' : r.status !== 'COMPLETED'
+    )
+    .filter((r) =>
+      isMaster && branchFilter !== 'ALL' ? r.branch === branchFilter : true
+    )
     .filter((r) => {
-      if (filter === 'PENDING') return r.status === 'PENDING';
-      if (filter === 'COMPLETED') return r.status === 'COMPLETED';
-      return true;
+      if (!searchKeyword.trim()) return true;
+      const kw = searchKeyword.trim().toLowerCase();
+      return (
+        r.targetName?.toLowerCase().includes(kw) ||
+        r.docType?.toLowerCase().includes(kw) ||
+        r.requesterName?.toLowerCase().includes(kw)
+      );
     });
 
   const formatDate = (ms) => {
@@ -205,73 +219,99 @@ export default function RequestBoard({
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-    {/* 보드 상단 헤더 & 필터/신청 버튼 */}
-      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
-            {isMaster ? '전 사업장 문서 신청 통합 관리' : `${user.branch} 문서 신청 내역`}
-          </h3>
-          <p className="text-xs text-slate-600 mt-0.5">
-            {isMaster
-              ? '사업장에서 접수된 신청 건을 확인하고 해당 문서 파일을 첨부해 발급 처리합니다.'
-              : '신청한 문서의 실시간 처리 현황을 확인하고 발급 완료된 문서를 다운로드합니다.'}
-          </p>
+     {/* 보드 상단 헤더 & 검색/신청 버튼 */}
+      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
+              {isHistoryMode
+                ? '발급 완료 문서 내역'
+                : isMaster
+                ? '문서 접수 및 발급 처리'
+                : `${user.branch} 문서 신청 및 진행 현황`}
+            </h3>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {isHistoryMode
+                ? '발급이 완료된 인사 문서 이력을 조회하고 첨부 파일을 다운로드합니다.'
+                : isMaster
+                ? '사업장에서 접수된 대기 건을 검토하고 문서 파일을 등록해 발급 처리합니다.'
+                : '필요한 인사 문서를 본사에 신청하고 실시간 진행 상태를 확인합니다.'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* 검색창 */}
+            <div className="relative w-full sm:w-48">
+              <input
+                type="text"
+                value={searchKeyword}
+                onChange={(e) => setSearchKeyword(e.target.value)}
+                placeholder="대상자명 · 문서종류 검색"
+                className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-blue-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              <Search className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-2.5" />
+            </div>
+
+            {/* MEMBER 전용: 접수 화면에서만 새 문서 신청 버튼 노출 */}
+            {!isMaster && !isHistoryMode && (
+              <button
+                type="button"
+                onClick={() => setLocalModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer shrink-0"
+              >
+                <FilePlus2 className="w-4 h-4" />
+                <span>문서 신청</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* 필터 버튼 */}
-          <div className="flex bg-blue-950/10 p-1 rounded-xl text-xs font-bold">
-            {[
-              { key: 'ALL', label: '전체' },
-              { key: 'PENDING', label: '대기중' },
-              { key: 'COMPLETED', label: '발급완료' },
-            ].map((tab) => (
+        {/* MASTER 전용: 사업장별 필터 탭 */}
+        {isMaster && (
+          <div className="flex flex-wrap bg-blue-950/10 p-1 rounded-xl text-xs font-bold w-fit gap-1">
+            {['ALL', ...BRANCH_LIST].map((b) => (
               <button
-                key={tab.key}
-                onClick={() => setFilter(tab.key)}
-                className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
-                  filter === tab.key
+                key={b}
+                type="button"
+                onClick={() => setBranchFilter(b)}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  branchFilter === b
                     ? 'bg-white text-[#0B1E3B] shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {tab.label}
+                {b === 'ALL' ? '전체 사업장' : b}
               </button>
             ))}
           </div>
-
-          {/* MEMBER 전용(또는 테스트용) 새 문서 신청 버튼 */}
-          {!isMaster && (
-            <button
-              onClick={() => setLocalModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
-            >
-              <FilePlus2 className="w-4 h-4" />
-              <span>문서 신청</span>
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* 리스트 본문 */}
-      <div className="divide-y divide-slate-100 min-h-[360px]">
+      <div className="p-5 space-y-3 min-h-[360px]">
         {visibleRequests.length === 0 ? (
           <div className="py-20 text-center px-4">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
               <FileText className="w-6 h-6" />
             </div>
-            <p className="text-sm font-bold text-slate-700">표시할 문서 신청 내역이 없습니다.</p>
+            <p className="text-sm font-bold text-slate-700">
+              {isHistoryMode
+                ? '발급 완료된 문서 내역이 없습니다.'
+                : '현재 대기 중인 문서 접수 내역이 없습니다.'}
+            </p>
             <p className="text-xs text-slate-400 mt-1">
-              {isMaster
-                ? '지사(MEMBER)에서 문서를 신청하면 실시간으로 이곳에 표시됩니다.'
-                : '우측 상단 [문서 신청] 버튼이나 AI 업무 비서를 통해 첫 문서를 신청해 보세요!'}
+              {isHistoryMode
+                ? '문서 발급 처리가 완료되면 이곳에 이력과 파일이 자동으로 보관됩니다.'
+                : isMaster
+                ? '사업장에서 새 문서를 신청하면 실시간으로 이곳에 접수됩니다.'
+                : '우측 상단 [문서 신청] 버튼을 눌러 본사에 문서를 요청해 보세요.'}
             </p>
           </div>
         ) : (
           visibleRequests.map((req) => (
             <div
               key={req.id}
-              className="p-5 hover:bg-slate-50/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-200 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               {/* 좌측 신청 상세 정보 */}
               <div className="space-y-1.5">
