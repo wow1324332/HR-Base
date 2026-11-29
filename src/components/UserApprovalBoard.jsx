@@ -13,7 +13,7 @@ import {
 import { db } from '../firebaseConfig';
 
 export default function UserApprovalBoard({ memberUsers }) {
-  const [filter, setFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'APPROVED'
+  const [filter, setFilter] = useState('PENDING'); // 'ALL' | 'PENDING' | 'APPROVED'
 
   // 가입 승인 처리
   const handleApprove = async (targetUser) => {
