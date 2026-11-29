@@ -126,9 +126,11 @@ export default function App() {
   const completedCount = scopedRequests.filter((r) => r.status === 'COMPLETED').length;
   const pendingUserCount = memberUsers.filter((u) => u.status === 'PENDING').length;
 
+  const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
   const menuTitleMap = {
     dashboard: '통합 대시보드',
-    requests: isMaster ? '전 사업장 문서 접수 · 발급 관리' : `${user.branch} 문서 신청 · 수령`,
+    'req-active': `${docGroupTitle} / ${isMaster ? '문서 접수 및 발급' : '문서 신청 및 진행'}`,
+    'req-history': `${docGroupTitle} / 발급 내역`,
     'user-approval': '회원 관리 / 가입 승인 관리',
     'user-list': '회원 관리 / 가입 회원 정보',
   };
@@ -176,10 +178,21 @@ export default function App() {
               />
             )}
 
-            {activeMenu === 'requests' && (
+            {activeMenu === 'req-active' && (
               <RequestBoard
                 user={user}
                 requests={requests}
+                mode="active"
+                externalFormModal={externalFormModal}
+                setExternalFormModal={setExternalFormModal}
+              />
+            )}
+
+            {activeMenu === 'req-history' && (
+              <RequestBoard
+                user={user}
+                requests={requests}
+                mode="history"
                 externalFormModal={externalFormModal}
                 setExternalFormModal={setExternalFormModal}
               />
