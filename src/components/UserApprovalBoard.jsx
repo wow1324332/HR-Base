@@ -73,18 +73,18 @@ export default function UserApprovalBoard({ memberUsers }) {
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-      {/* 상단 헤더 & 필터 탭 */}
-      <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    {/* 상단 헤더 & 필터 탭 */}
+      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
             사업장 MEMBER 계정 승인 관리
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-600 mt-0.5">
             로그인 화면에서 접수된 사업장 HR 담당자 계정을 검토하고 접속 권한을 승인합니다.
           </p>
         </div>
 
-        <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-bold self-start sm:self-auto">
+        <div className="flex bg-blue-950/10 p-1 rounded-xl text-xs font-bold self-start sm:self-auto">
           {[
             { key: 'ALL', label: `전체 (${memberUsers.length})` },
             {
