@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
+  Megaphone,
   FileSpreadsheet,
   Users,
   ChevronDown,
@@ -72,6 +73,12 @@ export default function Sidebar({
       id: 'dashboard',
       label: '대시보드',
       icon: LayoutDashboard,
+      show: true,
+    },
+    {
+      id: 'notices',
+      label: '공지사항',
+      icon: Megaphone,
       show: true,
     },
   ];
