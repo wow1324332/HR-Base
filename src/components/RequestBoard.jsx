@@ -30,6 +30,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
+import { uploadFileToStorage } from '../utils/storageUpload';
 import { DOC_CATEGORIES, ROLES, BRANCH_LIST } from '../constants';
 
 const INITIAL_FORM = {
@@ -108,23 +109,19 @@ export default function RequestBoard({
     }
   };
 
-// [MEMBER] 피부양자 신청용 증빙서류(가족관계증명서) 파일 선택
+  // [MEMBER] 피부양자 신청용 증빙서류(가족관계증명서) 파일 선택 (20MB 지원)
   const handleEvidenceSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 500 * 1024) {
-      alert('증빙 파일은 500KB 이하의 PDF 또는 이미지 파일을 첨부해 주세요.');
+    if (file.size > 20 * 1024 * 1024) {
+      alert('증빙 파일은 20MB 이하의 PDF 또는 이미지 파일을 첨부해 주세요.');
       e.target.value = '';
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setEvidenceFile({
-        name: file.name,
-        dataUrl: reader.result,
-      });
-    };
-    reader.readAsDataURL(file);
+    setEvidenceFile({
+      name: file.name,
+      rawFile: file,
+    });
   };
 
   // [MEMBER] 새 문서 신청 등록
@@ -137,8 +134,16 @@ export default function RequestBoard({
       return;
     }
 
-    setSubmitting(true);
+  setSubmitting(true);
     try {
+      let uploadedEvidence = null;
+      if (!isEmploymentCert && evidenceFile?.rawFile) {
+        uploadedEvidence = await uploadFileToStorage(
+          evidenceFile.rawFile,
+          `evidence_docs/${user.branch}`
+        );
+      }
+
       const summaryPurpose = isEmploymentCert
         ? form.purpose.trim()
         : `피부양자 등재 (${form.dependentName.trim()} · ${form.dependentRelation.trim()})`;
@@ -164,8 +169,8 @@ export default function RequestBoard({
         dependentName: !isEmploymentCert ? form.dependentName.trim() : '',
         dependentRrn: !isEmploymentCert ? form.dependentRrn.trim() : '',
         dependentRelation: !isEmploymentCert ? form.dependentRelation.trim() : '',
-        evidenceFileName: !isEmploymentCert && evidenceFile ? evidenceFile.name : null,
-        evidenceFileDataUrl: !isEmploymentCert && evidenceFile ? evidenceFile.dataUrl : null,
+        evidenceFileName: uploadedEvidence ? uploadedEvidence.name : null,
+        evidenceFileDataUrl: uploadedEvidence ? uploadedEvidence.url : null,
         // 메타 데이터
         memo: form.memo.trim(),
         requesterUid: user.uid,
@@ -191,34 +196,26 @@ export default function RequestBoard({
     }
   };
 
-  // [MASTER] 발급할 문서 파일 선택 (다중 첨부 지원)
+  // [MASTER] 발급할 문서 파일 선택 (다중 첨부 · 파일당 20MB 지원)
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
-    const totalSize = files.reduce((acc, f) => acc + f.size, 0);
-    if (totalSize > 650 * 1024) {
-      alert('첨부 파일 합계 용량은 650KB 이하로 등록해 주세요.');
+    const oversized = files.find((f) => f.size > 20 * 1024 * 1024);
+    if (oversized) {
+      alert(`${oversized.name} 파일이 20MB를 초과합니다. 20MB 이하 파일로 등록해 주세요.`);
       e.target.value = '';
       return;
     }
 
-    Promise.all(
-      files.map(
-        (file) =>
-          new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve({ name: file.name, dataUrl: reader.result });
-            reader.readAsDataURL(file);
-          })
-      )
-    ).then((loaded) => {
-      setSelectedFiles((prev) => [...prev, ...loaded]);
-      e.target.value = '';
-    });
+    setSelectedFiles((prev) => [
+      ...prev,
+      ...files.map((f) => ({ name: f.name, rawFile: f })),
+    ]);
+    e.target.value = '';
   };
 
-  // [MASTER] 문서 파일 등록 및 발급·처리 완료
+  // [MASTER] 문서 파일 Storage 업로드 및 발급·처리 완료
   const handleMasterIssue = async (e) => {
     e.preventDefault();
     if (!selectedReq) return;
@@ -231,12 +228,19 @@ export default function RequestBoard({
 
     setUploading(true);
     try {
+      // 선택한 파일들을 Firebase Storage에 업로드
+      const uploadedFiles = await Promise.all(
+        selectedFiles.map((item) =>
+          uploadFileToStorage(item.rawFile, `issued_docs/${selectedReq.id}`)
+        )
+      );
+
       const ref = doc(db, 'hr_requests', selectedReq.id);
       await updateDoc(ref, {
         status: 'COMPLETED',
-        issuedFiles: selectedFiles,
-        fileName: selectedFiles[0]?.name || null,
-        fileDataUrl: selectedFiles[0]?.dataUrl || null,
+        issuedFiles: uploadedFiles,
+        fileName: uploadedFiles[0]?.name || null,
+        fileDataUrl: uploadedFiles[0]?.url || null,
         masterComment:
           masterComment.trim() ||
           (isEmploymentCert
@@ -250,8 +254,8 @@ export default function RequestBoard({
       setMasterComment('');
     } catch (err) {
       console.error(err);
-      alert('처리 중 오류가 발생했습니다.');
-} finally {
+      alert('파일 업로드 또는 처리 중 오류가 발생했습니다. Storage 권한을 확인해 주세요.');
+    } finally {
       setUploading(false);
     }
   };
