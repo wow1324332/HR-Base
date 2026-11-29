@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Megaphone,
   FileSpreadsheet,
+  CalendarCheck2,
   Users,
   ChevronDown,
   ChevronLeft,
@@ -21,6 +22,7 @@ export default function Sidebar({
   pendingCount,
   pendingUserCount,
   unreadNoticeCount = 0,
+  pendingAttendanceCount = 0,
   onLogout,
 }) {
   const isMaster = user.role === ROLES.MASTER;
@@ -54,6 +56,27 @@ export default function Sidebar({
       return;
     }
     setIsReqMenuOpen((prev) => !prev);
+  };
+
+  // '근태 관리' 아코디언 상태 및 클릭 핸들러
+  const isAttSectionActive =
+    activeMenu === 'att-upload' || activeMenu === 'att-history';
+  const [isAttMenuOpen, setIsAttMenuOpen] = useState(isAttSectionActive);
+
+  useEffect(() => {
+    if (isAttSectionActive) setIsAttMenuOpen(true);
+  }, [isAttSectionActive]);
+
+  const handleAttGroupClick = () => {
+    if (isCollapsed) {
+      setIsCollapsed(false);
+      setIsAttMenuOpen(true);
+      if (!isAttSectionActive) {
+        setActiveMenu('att-upload');
+      }
+      return;
+    }
+    setIsAttMenuOpen((prev) => !prev);
   };
 
   // '회원 관리' 상위 메뉴 클릭 시: 접혀 있으면 폴딩 해제 + 하위 메뉴 오픈
@@ -279,7 +302,87 @@ export default function Sidebar({
               </div>
             )}
           </div>
+          {/* 공통: 근태 관리 (클릭 시 폴딩 해제 + 근태 등록하기 / 보고 완료 내역 펼침) */}
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={handleAttGroupClick}
+              title={isCollapsed ? '근태 관리' : ''}
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                isAttSectionActive && isCollapsed
+                  ? 'bg-blue-600 text-white shadow-md'
+                  : isAttSectionActive
+                  ? 'bg-white/10 text-white'
+                  : 'text-blue-100/75 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-3 ${
+                  isCollapsed ? 'mx-auto relative' : ''
+                }`}
+              >
+                <CalendarCheck2 className="w-4 h-4 shrink-0" />
+                {!isCollapsed && <span>근태 관리</span>}
+                {isCollapsed && pendingAttendanceCount > 0 && (
+                  <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-emerald-400" />
+                )}
+              </div>
 
+              {!isCollapsed && (
+                <div className="flex items-center gap-1.5">
+                  {pendingAttendanceCount > 0 && (
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-emerald-500 text-slate-950">
+                      {pendingAttendanceCount}
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-blue-300/80 transition-transform duration-200 ${
+                      isAttMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </div>
+              )}
+            </button>
+
+            {!isCollapsed && isAttMenuOpen && (
+              <div className="mt-1 ml-4 pl-3 border-l border-blue-800/70 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu('att-upload')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    activeMenu === 'att-upload'
+                      ? 'bg-blue-600 text-white font-bold shadow-sm'
+                      : 'text-blue-200/70 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <span>{isMaster ? '근태 보고 접수 · 확인' : '근태 등록하기'}</span>
+                  {pendingAttendanceCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 text-[10px] font-extrabold rounded-full ${
+                        activeMenu === 'att-upload'
+                          ? 'bg-white text-blue-700'
+                          : 'bg-emerald-500 text-slate-950'
+                      }`}
+                    >
+                      {pendingAttendanceCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu('att-history')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    activeMenu === 'att-history'
+                      ? 'bg-blue-600 text-white font-bold shadow-sm'
+                      : 'text-blue-200/70 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <span>보고 완료 내역</span>
+                </button>
+              </div>
+            )}
+          </div>
           {/* MASTER 전용: 회원 관리 (클릭 시 폴딩 해제 + 하위 2개 메뉴 펼침) */}
           {isMaster && (
             <div className="pt-0.5">
