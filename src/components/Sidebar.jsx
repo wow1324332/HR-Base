@@ -78,15 +78,15 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* 접속자 프로필 요약 카드 */}
+      {/* 접속자 프로필 요약 카드 */}
         <div className="p-3.5 border-b border-white/10">
           <div
-            className={`rounded-xl bg-[#071429] border border-blue-800/50 p-3 ${
-              isCollapsed ? 'text-center' : ''
+            className={`rounded-xl bg-[#071429] border border-blue-800/50 px-3 py-2.5 flex items-center ${
+              isCollapsed ? 'justify-center' : 'gap-2.5'
             }`}
           >
             <span
-              className={`inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+              className={`shrink-0 inline-block text-[10px] font-extrabold px-2 py-1 rounded-lg tracking-wide ${
                 isMaster
                   ? 'bg-blue-600 text-white'
                   : 'bg-white/15 text-blue-200'
@@ -95,9 +95,13 @@ export default function Sidebar({
               {isCollapsed ? (isMaster ? 'M' : 'B') : user.role}
             </span>
             {!isCollapsed && (
-              <div className="mt-2">
-                <p className="text-xs font-bold text-white truncate">{user.name}</p>
-                <p className="text-[11px] text-blue-300/70 truncate">{user.branch}</p>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-white truncate leading-tight">
+                  {user.name}
+                </p>
+                <p className="text-[11px] text-blue-300/70 truncate leading-tight mt-0.5">
+                  {user.branch}
+                </p>
               </div>
             )}
           </div>
