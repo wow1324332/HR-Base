@@ -9,6 +9,7 @@ import DashboardHome from './components/DashboardHome';
 import RequestBoard from './components/RequestBoard';
 import UserApprovalBoard from './components/UserApprovalBoard';
 import MemberManageBoard from './components/MemberManageBoard';
+import FloatingMessenger from './components/FloatingMessenger';
 import { COMPANY_INFO, ROLES } from './constants';
 
 export default function App() {
@@ -246,6 +247,9 @@ export default function App() {
           </aside>
         </main>
       </div>
+
+      {/* 우측 하단 실시간 플로팅 메신저 (MASTER ↔ MEMBER 1:1 및 단체 초대) */}
+      <FloatingMessenger user={user} memberUsers={memberUsers} />
     </div>
   );
 }
