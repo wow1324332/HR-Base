@@ -22,6 +22,7 @@ export default function App() {
   // Firestore 실시간 신청 목록 및 지사 계정 상태
   const [requests, setRequests] = useState([]);
   const [memberUsers, setMemberUsers] = useState([]);
+  const [notices, setNotices] = useState([]);
 
   // 향후 AI 봇이 신청 모달을 자동으로 띄울 때 사용할 상태
   const [externalFormModal, setExternalFormModal] = useState({
@@ -60,8 +61,30 @@ export default function App() {
         console.error('Firestore 실시간 구독 오류:', err);
       }
     );
+  return () => unsubscribe();
+  }, [user]);
+
+  // 공지사항 실시간 전역 구독
+  useEffect(() => {
+    if (!user) {
+      setNotices([]);
+      return;
+    }
+
+    const unsubscribe = onSnapshot(collection(db, 'hr_notices'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => {
+          if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
+            return a.isPinned ? -1 : 1;
+          }
+          return (b.createdAtClient || 0) - (a.createdAtClient || 0);
+        });
+      setNotices(list);
+    });
+
     return () => unsubscribe();
-  }, []);
+  }, [user]);
 
   // Firestore 지사 계정(hr_users) 실시간 구독
   useEffect(() => {
@@ -128,6 +151,15 @@ export default function App() {
   const completedCount = scopedRequests.filter((r) => r.status === 'COMPLETED').length;
   const pendingUserCount = memberUsers.filter((u) => u.status === 'PENDING').length;
 
+  // 내가 아직 읽지 않은 공지사항 개수 계산
+  const myReadKey = isMaster ? 'MASTER' : user.empNo || user.uid;
+  const unreadNoticeCount = notices.filter(
+    (n) => !Array.isArray(n.readBy) || !n.readBy.includes(myReadKey)
+  ).length;
+
+  const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
+  const menuTitleMap = {
+  
   const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
   const menuTitleMap = {
     dashboard: '통합 대시보드',
@@ -145,10 +177,11 @@ export default function App() {
         user={user}
         activeMenu={activeMenu}
         setActiveMenu={setActiveMenu}
-        isCollapsed={isSidebarCollapsed}
-        setIsCollapsed={setIsSidebarCollapsed}
+        isCollapsed={isCollapsed}
+        setIsCollapsed={setIsCollapsed}
         pendingCount={pendingCount}
         pendingUserCount={pendingUserCount}
+        unreadNoticeCount={unreadNoticeCount}
         onLogout={handleLogout}
       />
 
@@ -181,7 +214,9 @@ export default function App() {
               />
             )}
 
-            {activeMenu === 'notices' && <NoticeBoard user={user} />}
+            {activeMenu === 'notices' && (
+              <NoticeBoard user={user} notices={notices} />
+            )}
 
             {activeMenu === 'req-active' && (
               <RequestBoard
