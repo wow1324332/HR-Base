@@ -20,6 +20,7 @@ export default function Sidebar({
   setIsCollapsed,
   pendingCount,
   pendingUserCount,
+  unreadNoticeCount = 0,
   onLogout,
 }) {
   const isMaster = user.role === ROLES.MASTER;
@@ -79,6 +80,7 @@ export default function Sidebar({
       id: 'notices',
       label: '공지사항',
       icon: Megaphone,
+      badge: unreadNoticeCount > 0 ? unreadNoticeCount : null,
       show: true,
     },
   ];
@@ -166,13 +168,16 @@ export default function Sidebar({
                       : 'text-blue-100/75 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <div
+                 <div
                     className={`flex items-center gap-3 ${
-                      isCollapsed ? 'mx-auto' : ''
+                      isCollapsed ? 'mx-auto relative' : ''
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
                     {!isCollapsed && <span>{item.label}</span>}
+                    {isCollapsed && item.badge && (
+                      <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-rose-500" />
+                    )}
                   </div>
 
                   {!isCollapsed && item.badge && (
@@ -180,7 +185,7 @@ export default function Sidebar({
                       className={`px-2 py-0.5 text-[10px] font-extrabold rounded-full ${
                         isActive
                           ? 'bg-white text-blue-700'
-                          : 'bg-blue-500 text-white'
+                          : 'bg-rose-500 text-white'
                       }`}
                     >
                       {item.badge}
