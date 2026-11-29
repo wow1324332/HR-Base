@@ -26,6 +26,21 @@ export default function LoginModal({ onLoginSuccess }) {
   // PWA 설치 프롬프트 상태
   const [deferredPrompt, setDeferredPrompt] = useState(null);
 
+  // 저장된 ID / Password 불러오기
+  useEffect(() => {
+    const savedCreds = localStorage.getItem('ramos_hr_saved_creds');
+    if (savedCreds) {
+      try {
+        const { id, pw } = JSON.parse(savedCreds);
+        setLoginId(id || '');
+        setPassword(pw || '');
+        setRememberMe(true);
+      } catch {
+        localStorage.removeItem('ramos_hr_saved_creds');
+      }
+    }
+  }, []);
+
   useEffect(() => {
     const handler = (e) => {
       e.preventDefault();
@@ -59,6 +74,17 @@ export default function LoginModal({ onLoginSuccess }) {
     setLoading(true);
     setErrorMsg('');
 
+    const syncSavedCreds = () => {
+      if (rememberMe) {
+        localStorage.setItem(
+          'ramos_hr_saved_creds',
+          JSON.stringify({ id: trimmedId, pw: trimmedPw })
+        );
+      } else {
+        localStorage.removeItem('ramos_hr_saved_creds');
+      }
+    };
+
     try {
       // 1) 기본 등록 계정(aminos 마스터 계정 및 기본 시연 계정) 우선 확인
       const presetUser = DEMO_USERS.find(
@@ -71,6 +97,7 @@ export default function LoginModal({ onLoginSuccess }) {
           setLoading(false);
           return;
         }
+        syncSavedCreds();
         onLoginSuccess(presetUser, rememberMe);
         return;
       }
@@ -101,6 +128,7 @@ export default function LoginModal({ onLoginSuccess }) {
         return;
       }
 
+      syncSavedCreds();
       onLoginSuccess({ uid: snap.docs[0].id, ...userDoc }, rememberMe);
     } catch (err) {
       console.error(err);
