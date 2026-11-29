@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
-import { Sparkles, UserCheck } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { db } from './firebaseConfig';
 import LoginModal from './components/LoginModal';
 import LoadingTransition from './components/LoadingTransition';
 import Sidebar from './components/Sidebar';
 import DashboardHome from './components/DashboardHome';
 import RequestBoard from './components/RequestBoard';
+import UserApprovalBoard from './components/UserApprovalBoard';
 import { COMPANY_INFO, ROLES } from './constants';
 
 export default function App() {
@@ -15,8 +16,9 @@ export default function App() {
   const [activeMenu, setActiveMenu] = useState('dashboard'); // 'dashboard' | 'requests' | 'users'
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
-  // Firestore 실시간 신청 목록 상태
+  // Firestore 실시간 신청 목록 및 지사 계정 상태
   const [requests, setRequests] = useState([]);
+  const [memberUsers, setMemberUsers] = useState([]);
 
   // 향후 AI 봇이 신청 모달을 자동으로 띄울 때 사용할 상태
   const [externalFormModal, setExternalFormModal] = useState({
@@ -56,6 +58,27 @@ export default function App() {
       }
     );
     return () => unsubscribe();
+  }, []);
+
+  // Firestore 지사 계정(hr_users) 실시간 구독
+  useEffect(() => {
+    const unsubscribeUsers = onSnapshot(
+      collection(db, 'hr_users'),
+      (snapshot) => {
+        const list = snapshot.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => {
+            const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+            const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+            return timeB - timeA;
+          });
+        setMemberUsers(list);
+      },
+      (err) => {
+        console.error('계정 목록 구독 오류:', err);
+      }
+    );
+    return () => unsubscribeUsers();
   }, []);
 
   const handleLoginSuccess = (loggedInUser, remember) => {
@@ -100,8 +123,9 @@ export default function App() {
     : requests.filter((r) => r.branch === user.branch);
   const pendingCount = scopedRequests.filter((r) => r.status === 'PENDING').length;
   const completedCount = scopedRequests.filter((r) => r.status === 'COMPLETED').length;
+  const pendingUserCount = memberUsers.filter((u) => u.status === 'PENDING').length;
 
-const menuTitleMap = {
+  const menuTitleMap = {
     dashboard: '통합 대시보드',
     requests: isMaster ? '전 사업장 문서 접수 · 발급 관리' : `${user.branch} 문서 신청 · 수령`,
     users: '사업장 계정 승인 관리',
@@ -117,6 +141,7 @@ const menuTitleMap = {
         isCollapsed={isSidebarCollapsed}
         setIsCollapsed={setIsSidebarCollapsed}
         pendingCount={pendingCount}
+        pendingUserCount={pendingUserCount}
         onLogout={handleLogout}
       />
 
@@ -157,16 +182,8 @@ const menuTitleMap = {
               />
             )}
 
-            {activeMenu === 'users' && isMaster && (
-              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-10 text-center">
-                <UserCheck className="w-8 h-8 text-blue-600 mx-auto mb-2" />
-                <h3 className="text-sm font-extrabold text-[#0B1E3B]">
-                  사업장 계정 승인 관리 보드
-                </h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  다음 단계에서 로그인 화면을 통해 접수된 신규 계정 승인/반려 리스트를 연결합니다.
-                </p>
-              </div>
+          {activeMenu === 'users' && isMaster && (
+              <UserApprovalBoard memberUsers={memberUsers} />
             )}
           </section>
 
