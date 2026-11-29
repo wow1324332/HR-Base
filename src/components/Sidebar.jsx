@@ -58,7 +58,7 @@ export default function Sidebar({
                 src="/hr-logo.png"
                 alt="HR Base"
                 onError={(e) => (e.currentTarget.style.display = 'none')}
-                className="w-48 max-w-none h-auto object-contain scale-150 pointer-events-none select-none"
+                className="w-48 max-w-none h-auto object-contain scale-125 pointer-events-none select-none"
               />
             </div>
           )}
