@@ -159,9 +159,6 @@ export default function App() {
 
   const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
   const menuTitleMap = {
-  
-  const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
-  const menuTitleMap = {
     dashboard: '통합 대시보드',
     notices: '공지사항',
     'req-active': `${docGroupTitle} / ${isMaster ? '문서 접수 및 발급' : '문서 신청 및 진행'}`,
@@ -173,12 +170,12 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F4F7FB] text-slate-900 flex">
       {/* 좌측 폴딩 사이드바 */}
-      <Sidebar
+       <Sidebar
         user={user}
         activeMenu={activeMenu}
         setActiveMenu={setActiveMenu}
-        isCollapsed={isCollapsed}
-        setIsCollapsed={setIsCollapsed}
+        isCollapsed={isSidebarCollapsed}
+        setIsCollapsed={setIsSidebarCollapsed}
         pendingCount={pendingCount}
         pendingUserCount={pendingUserCount}
         unreadNoticeCount={unreadNoticeCount}
