@@ -63,8 +63,9 @@ export default function AttendanceBoard({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // [MEMBER 전용] 근태 보고서 등록 모달 상태
+  // [MEMBER 전용] 근태 보고서 등록 및 보완 재제출 모달 상태
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [editingReportId, setEditingReportId] = useState(null);
   const [reportMonth, setReportMonth] = useState(getDefaultYearMonth());
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState(new Date().getFullYear());
@@ -107,8 +108,26 @@ export default function AttendanceBoard({
     };
     reader.readAsDataURL(file);
   };
+  // [MEMBER] 보완 요청 건 수정 모달 열기 (기존 데이터 자동 세팅)
+  const openResubmitModal = (item) => {
+    setEditingReportId(item.id);
+    setReportMonth(item.targetMonth || getDefaultYearMonth());
+    setAnnualFile(
+      item.annualFileDataUrl
+        ? { name: item.annualFileName || '연차보고서', dataUrl: item.annualFileDataUrl }
+        : null
+    );
+    setAttendanceFile(
+      item.attendanceFileDataUrl
+        ? { name: item.attendanceFileName || '근태보고서', dataUrl: item.attendanceFileDataUrl }
+        : null
+    );
+    setMemo(item.memo || '');
+    setDetailItem(null);
+    setIsUploadOpen(true);
+  };
 
-  // [MEMBER] 월별 연차 · 근태 보고서 등록
+  // [MEMBER] 월별 연차 · 근태 보고서 신규 등록 및 보완 재발송
   const handleCreateReport = async (e) => {
     e.preventDefault();
     if (!reportMonth) {
@@ -122,23 +141,35 @@ export default function AttendanceBoard({
 
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'hr_attendance_reports'), {
-        targetMonth: reportMonth, // 예: '2026-11'
-        branch: user.branch,
-        SubmitterUid: user.uid,
-        submitterEmpNo: user.empNo || '',
-        submitterName: user.name,
+      const payload = {
+        targetMonth: reportMonth,
         annualFileName: annualFile?.name || null,
         annualFileDataUrl: annualFile?.dataUrl || null,
         attendanceFileName: attendanceFile?.name || null,
         attendanceFileDataUrl: attendanceFile?.dataUrl || null,
         memo: memo.trim(),
-        status: 'PENDING', // PENDING (본사 확인대기) | CONFIRMED (확인완료) | REVISION (보완요청)
-        masterComment: '',
-        createdAt: serverTimestamp(),
-        createdAtClient: Date.now(),
-      });
+        status: 'PENDING', // 재제출 시 다시 본사 확인대기로 전환
+      };
 
+      if (editingReportId) {
+        await updateDoc(doc(db, 'hr_attendance_reports', editingReportId), {
+          ...payload,
+          resubmittedAtClient: Date.now(),
+        });
+      } else {
+        await addDoc(collection(db, 'hr_attendance_reports'), {
+          ...payload,
+          branch: user.branch,
+          SubmitterUid: user.uid,
+          submitterEmpNo: user.empNo || '',
+          submitterName: user.name,
+          masterComment: '',
+          createdAt: serverTimestamp(),
+          createdAtClient: Date.now(),
+        });
+      }
+
+      setEditingReportId(null);
       setAnnualFile(null);
       setAttendanceFile(null);
       setMemo('');
@@ -271,6 +302,7 @@ export default function AttendanceBoard({
             <button
               type="button"
               onClick={() => {
+                setEditingReportId(null);
                 setReportMonth(getDefaultYearMonth());
                 setAnnualFile(null);
                 setAttendanceFile(null);
@@ -441,16 +473,26 @@ export default function AttendanceBoard({
                 className="flex items-center gap-2 shrink-0"
                 onClick={(e) => e.stopPropagation()}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDetailItem(item);
-                    setMasterComment(item.masterComment || '');
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-sm transition cursor-pointer"
-                >
-                  {isMaster && item.status === 'PENDING' ? '다운로드 · 확인' : '상세 열람'}
-                </button>
+                 {!isMaster && item.status === 'REVISION' ? (
+                  <button
+                    type="button"
+                    onClick={() => openResubmitModal(item)}
+                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                  >
+                    보완 재제출
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailItem(item);
+                      setMasterComment(item.masterComment || '');
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-sm transition cursor-pointer"
+                  >
+                    {isMaster && item.status === 'PENDING' ? '다운로드 · 확인' : '상세 열람'}
+                  </button>
+                )}
 
                 {(isMaster || item.status !== 'CONFIRMED') && (
                   <button
@@ -907,7 +949,17 @@ export default function AttendanceBoard({
                       보완 요청
                     </button>
                   </div>
+               </div>
                 )
+              ) : !isMaster && detailItem.status === 'REVISION' ? (
+                <button
+                  type="button"
+                  onClick={() => openResubmitModal(detailItem)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                >
+                  <FileUp className="w-3.5 h-3.5" />
+                  <span>파일 수정 · 재제출하기</span>
+                </button>
               ) : (
                 <div />
               )}
