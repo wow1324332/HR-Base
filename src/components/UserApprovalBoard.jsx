@@ -113,7 +113,7 @@ export default function UserApprovalBoard({ memberUsers }) {
       </div>
 
       {/* 계정 목록 */}
-      <div className="divide-y divide-slate-100 min-h-[360px]">
+      <div className="p-5 space-y-3 min-h-[360px]">
         {filteredUsers.length === 0 ? (
           <div className="py-20 text-center px-4">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
@@ -130,7 +130,7 @@ export default function UserApprovalBoard({ memberUsers }) {
             return (
               <div
                 key={item.id}
-                className="p-5 hover:bg-slate-50/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="p-4 rounded-xl bg-slate-50/90 hover:bg-slate-100/80 border border-slate-200/80 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 {/* 좌측 신청 계정 정보 */}
                 <div className="space-y-1.5">
@@ -145,7 +145,7 @@ export default function UserApprovalBoard({ memberUsers }) {
                       </span>
                     )}
 
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0B1E3B] bg-slate-100 px-2 py-0.5 rounded-md">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0B1E3B] bg-white border border-slate-200/80 px-2 py-0.5 rounded-md">
                       <Building2 className="w-3 h-3 text-blue-600" />
                       {item.branch}
                     </span>
