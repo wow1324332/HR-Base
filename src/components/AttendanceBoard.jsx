@@ -22,6 +22,8 @@ import {
   Search,
   Calendar,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Check,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
@@ -49,9 +51,12 @@ export default function AttendanceBoard({
 
   // 월 셀렉터 바깥 영역 클릭 시 드롭다운 자동 닫기
   useEffect(() => {
-    const handleClickOutside = (e) => {
+  const handleClickOutside = (e) => {
       if (monthDropdownRef.current && !monthDropdownRef.current.contains(e.target)) {
         setIsMonthMenuOpen(false);
+      }
+      if (pickerRef.current && !pickerRef.current.contains(e.target)) {
+        setIsPickerOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -61,6 +66,9 @@ export default function AttendanceBoard({
   // [MEMBER 전용] 근태 보고서 등록 모달 상태
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [reportMonth, setReportMonth] = useState(getDefaultYearMonth());
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(new Date().getFullYear());
+  const pickerRef = useRef(null);
   const [annualFile, setAnnualFile] = useState(null); // 연차 보고서
   const [attendanceFile, setAttendanceFile] = useState(null); // 근태 보고서
   const [memo, setMemo] = useState('');
@@ -483,18 +491,88 @@ export default function AttendanceBoard({
               onSubmit={handleCreateReport}
               className="custom-scrollbar bg-slate-100 p-5 space-y-4 overflow-y-auto"
             >
-              {/* 귀속 연월 선택 */}
-              <div className="p-4 rounded-xl bg-slate-200/90 space-y-2">
+            {/* 귀속 연월 선택 (심플 커스텀 연월 피커) */}
+              <div ref={pickerRef} className="relative p-4 rounded-xl bg-slate-200/90 space-y-2">
                 <label className="block text-xs font-extrabold text-[#0B1E3B]">
                   보고 대상 연월 선택 *
                 </label>
-                <input
-                  type="month"
-                  required
-                  value={reportMonth}
-                  onChange={(e) => setReportMonth(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-extrabold shadow-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/25"
-                />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isPickerOpen && reportMonth) {
+                      setPickerYear(Number(reportMonth.split('-')[0]));
+                    }
+                    setIsPickerOpen((prev) => !prev);
+                  }}
+                  className={`w-full px-3.5 py-2.5 text-xs bg-white border rounded-xl text-slate-900 font-extrabold shadow-sm flex items-center justify-between transition cursor-pointer ${
+                    isPickerOpen
+                      ? 'border-blue-600 ring-2 ring-blue-600/20'
+                      : 'border-slate-300 hover:border-blue-400'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                    {formatMonthLabel(reportMonth)}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                      isPickerOpen ? 'rotate-180 text-blue-600' : ''
+                    }`}
+                  />
+                </button>
+
+                {/* 클릭 시 열리는 심플 연월 캘린더 팝오버 */}
+                {isPickerOpen && (
+                  <div className="absolute left-4 right-4 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-30">
+                    {/* 상단 연도 이동 바 */}
+                    <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setPickerYear((y) => y - 1)}
+                        className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="text-xs font-extrabold text-[#0B1E3B]">
+                        {pickerYear}년
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPickerYear((y) => y + 1)}
+                        className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* 1월 ~ 12월 4열 그리드 */}
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {Array.from({ length: 12 }, (_, idx) => {
+                        const m = idx + 1;
+                        const ymValue = `${pickerYear}-${String(m).padStart(2, '0')}`;
+                        const isSelected = reportMonth === ymValue;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => {
+                              setReportMonth(ymValue);
+                              setIsPickerOpen(false);
+                            }}
+                            className={`py-2 rounded-lg text-xs transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-blue-600 text-white font-extrabold shadow-xs'
+                                : 'text-slate-600 font-semibold hover:bg-slate-100 hover:text-[#0B1E3B]'
+                            }`}
+                          >
+                            {m}월
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 1. 연차 보고서 파일 첨부 */}
