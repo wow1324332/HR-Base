@@ -154,9 +154,6 @@ export default function DashboardHome({
                   <span className="font-extrabold text-slate-900">
                     {req.docType} - {req.targetName}
                   </span>
-                  <span className="text-slate-400 hidden sm:inline">
-                    ({req.purpose})
-                  </span>
                 </div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
