@@ -1,0 +1,649 @@
+// src/components/FloatingMessenger.jsx
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  collection,
+  doc,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  orderBy,
+  serverTimestamp,
+  increment,
+} from 'firebase/firestore';
+import {
+  MessageSquare,
+  X,
+  Send,
+  Plus,
+  Users,
+  ArrowLeft,
+  Check,
+  Building2,
+  Trash2,
+} from 'lucide-react';
+import { db } from '../firebaseConfig';
+import { ROLES, BRANCH_LIST } from '../constants';
+
+export default function FloatingMessenger({ user, memberUsers = [] }) {
+  const isMaster = user.role === ROLES.MASTER;
+
+  // 현재 접속자 고유 키 (MASTER는 'MASTER'로 고정해 일관성 유지, MEMBER는 empNo 기준)
+  const myKey = isMaster ? 'MASTER' : user.empNo || user.uid;
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [view, setView] = useState('LIST'); // 'LIST' | 'ROOM' | 'CREATE'
+  const [rooms, setRooms] = useState([]);
+  const [activeRoomId, setActiveRoomId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [msgText, setMsgText] = useState('');
+  const [sending, setSending] = useState(false);
+
+  // [MASTER 전용] 새 대화 / 단체 채팅 초대 상태
+  const [selectedMembers, setSelectedMembers] = useState([]);
+  const [groupTitle, setGroupTitle] = useState('');
+  const [branchFilter, setBranchFilter] = useState('ALL');
+
+  const bottomRef = useRef(null);
+
+  // 승인 완료된(APPROVED) 정식 지사 회원 목록만 추출
+  const approvedMembers = memberUsers.filter((m) => m.status === 'APPROVED');
+
+  // 1. 내 소속 채팅방 실시간 구독 (hr_chat_rooms)
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, 'hr_chat_rooms'), (snap) => {
+      const allRooms = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+      // 내가 참여자(participantKeys)에 포함된 방만 필터링 후 최신 대화순 정렬
+      const myRooms = allRooms
+        .filter((r) => Array.isArray(r.participantKeys) && r.participantKeys.includes(myKey))
+        .sort((a, b) => (b.updatedAtClient || 0) - (a.updatedAtClient || 0));
+
+      setRooms(myRooms);
+    });
+
+    return () => unsubscribe();
+  }, [myKey]);
+
+  // 2. [MEMBER 전용] 본사 HR 총괄과의 기본 1:1 직통방 자동 보장
+  useEffect(() => {
+    if (isMaster || !myKey) return;
+    const dmRoomId = `dm_${myKey}`;
+    const exists = rooms.some((r) => r.id === dmRoomId);
+
+    if (!exists && isOpen) {
+      setDoc(
+        doc(db, 'hr_chat_rooms', dmRoomId),
+        {
+          type: 'DIRECT',
+          title: `${user.name} (${user.branch})`,
+          participantKeys: ['MASTER', myKey],
+          participantsInfo: [
+            { key: 'MASTER', name: '본사 HR 총괄', branch: '본사' },
+            { key: myKey, name: user.name, branch: user.branch },
+          ],
+          lastMessage: '본사 HR 총괄과의 1:1 직통 대화방입니다.',
+          updatedAtClient: Date.now(),
+          unreadCounts: { MASTER: 0, [myKey]: 0 },
+        },
+        { merge: true }
+      ).catch(console.error);
+    }
+  }, [isMaster, myKey, isOpen, rooms, user.name, user.branch]);
+
+  // 3. 현재 열려있는 채팅방 메시지 실시간 구독 + 읽음 처리
+  useEffect(() => {
+    if (!isOpen || view !== 'ROOM' || !activeRoomId) {
+      setMessages([]);
+      return;
+    }
+
+    // 방 입장 시 내 안 읽은 카운트 0으로 초기화
+    updateDoc(doc(db, 'hr_chat_rooms', activeRoomId), {
+      [`unreadCounts.${myKey}`]: 0,
+    }).catch(() => {});
+
+    const q = query(
+      collection(db, 'hr_chat_rooms', activeRoomId, 'messages'),
+      orderBy('createdAtClient', 'asc')
+    );
+
+    const unsubscribe = onSnapshot(q, (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setMessages(list);
+
+      // 방을 보고 있는 중에 새 메시지가 오면 즉시 읽음 처리 유지
+      updateDoc(doc(db, 'hr_chat_rooms', activeRoomId), {
+        [`unreadCounts.${myKey}`]: 0,
+      }).catch(() => {});
+    });
+
+    return () => unsubscribe();
+  }, [isOpen, view, activeRoomId, myKey]);
+
+  // 새 메시지 수신 시 스크롤 하단 이동
+  useEffect(() => {
+    if (view === 'ROOM') {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, view]);
+
+  const activeRoom = rooms.find((r) => r.id === activeRoomId) || null;
+
+  // 전체 안 읽은 메시지 합계
+  const totalUnread = rooms.reduce(
+    (sum, r) => sum + (r.unreadCounts?.[myKey] || 0),
+    0
+  );
+
+  // 권한에 맞는 채팅방 표시 이름 반환
+  const getRoomDisplayName = (room) => {
+    if (!room) return '';
+    if (room.type === 'GROUP') return room.title || '단체 대화방';
+    if (isMaster) {
+      const target = room.participantsInfo?.find((p) => p.key !== 'MASTER');
+      return target ? `${target.name} (${target.branch})` : room.title;
+    }
+    return '본사 HR 총괄 (1:1 문의)';
+  };
+
+  // [MASTER 전용] 회원 선택 토글
+  const toggleSelectMember = (empNo) => {
+    setSelectedMembers((prev) =>
+      prev.includes(empNo) ? prev.filter((k) => k !== empNo) : [...prev, empNo]
+    );
+  };
+
+  // [MASTER 전용] 1:1 대화 또는 단체 채팅방 개설 실행
+  const handleCreateRoom = async () => {
+    if (selectedMembers.length === 0) return;
+
+    const chosenObjs = approvedMembers.filter((m) =>
+      selectedMembers.includes(m.empNo)
+    );
+
+    // 1명 선택 시: 기존 1:1 방(`dm_아이디`)으로 연결 또는 생성
+    if (chosenObjs.length === 1) {
+      const target = chosenObjs[0];
+      const dmRoomId = `dm_${target.empNo}`;
+      const existing = rooms.find((r) => r.id === dmRoomId);
+
+      if (!existing) {
+        await setDoc(doc(db, 'hr_chat_rooms', dmRoomId), {
+          type: 'DIRECT',
+          title: `${target.name} (${target.branch})`,
+          participantKeys: ['MASTER', target.empNo],
+          participantsInfo: [
+            { key: 'MASTER', name: '본사 HR 총괄', branch: '본사' },
+            { key: target.empNo, name: target.name, branch: target.branch },
+          ],
+          lastMessage: '대화를 시작해 보세요.',
+          updatedAtClient: Date.now(),
+          unreadCounts: { MASTER: 0, [target.empNo]: 0 },
+        });
+      }
+      setSelectedMembers([]);
+      setActiveRoomId(dmRoomId);
+      setView('ROOM');
+      return;
+    }
+
+    // 2명 이상 선택 시: 새 단체 채팅방 생성
+    const defaultTitle =
+      groupTitle.trim() ||
+      `${chosenObjs[0].name} 외 ${chosenObjs.length - 1}명 단체방`;
+
+    const participantKeys = ['MASTER', ...chosenObjs.map((m) => m.empNo)];
+    const participantsInfo = [
+      { key: 'MASTER', name: '본사 HR 총괄', branch: '본사' },
+      ...chosenObjs.map((m) => ({
+        key: m.empNo,
+        name: m.name,
+        branch: m.branch,
+      })),
+    ];
+
+    const unreadInit = {};
+    participantKeys.forEach((k) => {
+      unreadInit[k] = k === 'MASTER' ? 0 : 1;
+    });
+
+    const newRoomRef = await addDoc(collection(db, 'hr_chat_rooms'), {
+      type: 'GROUP',
+      title: defaultTitle,
+      participantKeys,
+      participantsInfo,
+      lastMessage: `본사 HR 총괄님이 단체 대화를 개설했습니다.`,
+      updatedAtClient: Date.now(),
+      unreadCounts: unreadInit,
+      createdAt: serverTimestamp(),
+    });
+
+    // 시스템 안내 메시지 첫 줄 등록
+    await addDoc(collection(db, 'hr_chat_rooms', newRoomRef.id, 'messages'), {
+      senderKey: 'SYSTEM',
+      senderName: '시스템',
+      text: `초대 멤버: ${chosenObjs.map((m) => `${m.name}(${m.branch})`).join(', ')}`,
+      createdAtClient: Date.now(),
+    });
+
+    setSelectedMembers([]);
+    setGroupTitle('');
+    setActiveRoomId(newRoomRef.id);
+    setView('ROOM');
+  };
+
+  // 메시지 전송
+  const handleSendMessage = async (e) => {
+    e.preventDefault();
+    const trimmed = msgText.trim();
+    if (!trimmed || !activeRoom || sending) return;
+
+    setSending(true);
+    setMsgText('');
+
+    try {
+      await addDoc(collection(db, 'hr_chat_rooms', activeRoom.id, 'messages'), {
+        senderKey: myKey,
+        senderName: isMaster ? `${user.name} (본사)` : user.name,
+        senderBranch: user.branch,
+        text: trimmed,
+        createdAt: serverTimestamp(),
+        createdAtClient: Date.now(),
+      });
+
+      // 나를 제외한 다른 참여자들의 안 읽은 메시지 수 +1 증가
+      const roomUpdates = {
+        lastMessage: trimmed,
+        updatedAtClient: Date.now(),
+      };
+      (activeRoom.participantKeys || []).forEach((k) => {
+        if (k !== myKey) {
+          roomUpdates[`unreadCounts.${k}`] = increment(1);
+        }
+      });
+
+      await updateDoc(doc(db, 'hr_chat_rooms', activeRoom.id), roomUpdates);
+    } catch (err) {
+      console.error('메시지 전송 오류:', err);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // [MASTER 전용] 채팅방 삭제
+  const handleDeleteRoom = async (room) => {
+    if (!window.confirm(`[${getRoomDisplayName(room)}] 대화방을 삭제하시겠습니까?`)) return;
+    try {
+      await deleteDoc(doc(db, 'hr_chat_rooms', room.id));
+      setActiveRoomId(null);
+      setView('LIST');
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const formatTime = (ms) => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(
+      d.getMinutes()
+    ).padStart(2, '0')}`;
+  };
+
+  return (
+    <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end select-none">
+      {/* 펼쳐진 메신저 창 */}
+      {isOpen && (
+        <div className="mb-3 w-[360px] sm:w-[390px] h-[540px] bg-[#0B1E3B] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+          {/* 상단 다크 네이비 헤더 */}
+          <div className="bg-[#0B1E3B] text-white px-4 py-3.5 flex items-center justify-between shrink-0 border-b border-white/10">
+            <div className="flex items-center gap-2 min-w-0">
+              {view !== 'LIST' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView('LIST');
+                    setActiveRoomId(null);
+                  }}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-blue-200 hover:text-white transition cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              ) : (
+                <div className="p-1.5 rounded-lg bg-blue-600 text-white shrink-0">
+                  <MessageSquare className="w-4 h-4" />
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <h4 className="text-xs sm:text-sm font-extrabold truncate">
+                  {view === 'LIST' && 'HR Base 실시간 메신저'}
+                  {view === 'CREATE' && '대화 상대 초대 (1:1 / 단체)'}
+                  {view === 'ROOM' && getRoomDisplayName(activeRoom)}
+                </h4>
+                {view === 'ROOM' && activeRoom?.type === 'GROUP' && (
+                  <p className="text-[10px] text-blue-200/80 truncate">
+                    참여 {activeRoom.participantKeys?.length || 0}명
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* MASTER 전용: 목록 화면에서 [+ 대화 생성] 버튼 */}
+              {isMaster && view === 'LIST' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMembers([]);
+                    setGroupTitle('');
+                    setView('CREATE');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-extrabold transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>대화 생성</span>
+                </button>
+              )}
+
+              {/* MASTER 전용: 대화방 안에서 방 삭제 버튼 */}
+              {isMaster && view === 'ROOM' && activeRoom && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteRoom(activeRoom)}
+                  title="대화방 삭제"
+                  className="p-1.5 rounded-lg text-blue-200/70 hover:bg-rose-500/20 hover:text-rose-300 transition cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="p-1.5 rounded-lg text-blue-200 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* VIEW 1: 채팅방 목록 화면 */}
+          {view === 'LIST' && (
+            <div className="flex-1 bg-slate-100 p-3 space-y-2 overflow-y-auto">
+              {rooms.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center px-4">
+                  <MessageSquare className="w-8 h-8 text-slate-400 mb-2" />
+                  <p className="text-xs font-bold text-slate-700">
+                    진행 중인 대화가 없습니다.
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {isMaster
+                      ? '우측 상단 [대화 생성] 버튼을 눌러 지사 담당자와 1:1 또는 단체 대화를 시작해 보세요.'
+                      : '잠시 후 본사 HR 총괄 직통 대화방이 연결됩니다.'}
+                  </p>
+                </div>
+              ) : (
+                rooms.map((room) => {
+                  const unread = room.unreadCounts?.[myKey] || 0;
+                  const isGroup = room.type === 'GROUP';
+                  return (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveRoomId(room.id);
+                        setView('ROOM');
+                      }}
+                      className="w-full p-3.5 rounded-xl bg-white hover:bg-blue-50/70 border border-slate-300/90 shadow-sm flex items-center justify-between gap-3 text-left transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 ${
+                            isGroup ? 'bg-indigo-600' : 'bg-[#0B1E3B]'
+                          }`}
+                        >
+                          {isGroup ? (
+                            <Users className="w-4 h-4" />
+                          ) : (
+                            <MessageSquare className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            {isGroup && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-extrabold shrink-0">
+                                단체
+                              </span>
+                            )}
+                            <p className="text-xs font-extrabold text-slate-900 truncate">
+                              {getRoomDisplayName(room)}
+                            </p>
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                            {room.lastMessage || '대화를 시작해 보세요.'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="text-[10px] text-slate-400 font-semibold">
+                          {formatTime(room.updatedAtClient)}
+                        </span>
+                        {unread > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">
+                            {unread}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {/* VIEW 2: [MASTER 전용] 회원 선택 및 1:1 · 단체방 개설 화면 */}
+          {view === 'CREATE' && isMaster && (
+            <div className="flex-1 bg-slate-100 flex flex-col overflow-hidden">
+              {/* 사업장 필터 */}
+              <div className="p-3 bg-slate-200/80 border-b border-slate-300 flex flex-wrap gap-1">
+                {['ALL', ...BRANCH_LIST].map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setBranchFilter(b)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      branchFilter === b
+                        ? 'bg-[#0B1E3B] text-white'
+                        : 'bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {b === 'ALL' ? '전체' : b}
+                  </button>
+                ))}
+              </div>
+
+              {/* 2명 이상 선택 시 단체방 이름 입력칸 자동 표시 */}
+              {selectedMembers.length >= 2 && (
+                <div className="px-3 pt-3">
+                  <input
+                    type="text"
+                    placeholder="단체 채팅방 이름 입력 (미입력 시 자동 생성)"
+                    value={groupTitle}
+                    onChange={(e) => setGroupTitle(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-white border border-indigo-400 rounded-xl font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  />
+                </div>
+              )}
+
+              {/* 승인 회원 체크 리스트 */}
+              <div className="flex-1 p-3 space-y-2 overflow-y-auto">
+                {approvedMembers
+                  .filter((m) =>
+                    branchFilter === 'ALL' ? true : m.branch === branchFilter
+                  )
+                  .map((member) => {
+                    const checked = selectedMembers.includes(member.empNo);
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        onClick={() => toggleSelectMember(member.empNo)}
+                        className={`w-full p-3 rounded-xl border flex items-center justify-between transition cursor-pointer ${
+                          checked
+                            ? 'bg-blue-50 border-blue-600 shadow-sm'
+                            : 'bg-white border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200 text-[#0B1E3B] text-[11px] font-extrabold">
+                            <Building2 className="w-3 h-3 text-blue-600" />
+                            {member.branch}
+                          </span>
+                          <span className="text-xs font-extrabold text-slate-900">
+                            {member.name}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            ({member.empNo})
+                          </span>
+                        </div>
+
+                        <div
+                          className={`w-5 h-5 rounded-md flex items-center justify-center border ${
+                            checked
+                              ? 'bg-blue-600 border-blue-600 text-white'
+                              : 'border-slate-300 bg-white'
+                          }`}
+                        >
+                          {checked && <Check className="w-3.5 h-3.5" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                {approvedMembers.length === 0 && (
+                  <p className="text-center text-xs text-slate-500 py-12">
+                    가입 승인 완료된 지사 회원이 없습니다.
+                  </p>
+                )}
+              </div>
+
+              {/* 하단 개설 버튼 */}
+              <div className="p-3 bg-slate-200/90 border-t border-slate-300">
+                <button
+                  type="button"
+                  disabled={selectedMembers.length === 0}
+                  onClick={handleCreateRoom}
+                  className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                >
+                  {selectedMembers.length <= 1
+                    ? '1:1 대화 시작하기'
+                    : `${selectedMembers.length}명 초대하여 단체방 개설`}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW 3: 실시간 대화방 화면 */}
+          {view === 'ROOM' && activeRoom && (
+            <div className="flex-1 bg-slate-100 flex flex-col overflow-hidden">
+              {/* 말풍선 영역 */}
+              <div className="flex-1 p-3.5 space-y-2.5 overflow-y-auto select-text">
+                {messages.map((msg) => {
+                  if (msg.senderKey === 'SYSTEM') {
+                    return (
+                      <div key={msg.id} className="text-center my-2">
+                        <span className="inline-block px-3 py-1 rounded-full bg-slate-200 text-slate-600 text-[10px] font-bold">
+                          {msg.text}
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  const isMine = msg.senderKey === myKey;
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${
+                        isMine ? 'items-end' : 'items-start'
+                      }`}
+                    >
+                      {!isMine && (
+                        <span className="text-[10px] font-extrabold text-slate-600 mb-1 px-1">
+                          {msg.senderName}
+                          {msg.senderBranch && msg.senderKey !== 'MASTER'
+                            ? ` · ${msg.senderBranch}`
+                            : ''}
+                        </span>
+                      )}
+                      <div
+                        className={`flex items-end gap-1.5 max-w-[82%] ${
+                          isMine ? 'flex-row-reverse' : 'flex-row'
+                        }`}
+                      >
+                        <div
+                          className={`px-3.5 py-2 rounded-2xl text-xs leading-relaxed break-words shadow-xs ${
+                            isMine
+                              ? 'bg-blue-600 text-white font-medium rounded-br-sm'
+                              : 'bg-white border border-slate-300 text-slate-900 font-medium rounded-bl-sm'
+                          }`}
+                        >
+                          {msg.text}
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          {formatTime(msg.createdAtClient)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+                <div ref={bottomRef} />
+              </div>
+
+              {/* 하단 메시지 입력 폼 */}
+              <form
+                onSubmit={handleSendMessage}
+                className="p-3 bg-slate-200/90 border-t border-slate-300 flex items-center gap-2 shrink-0"
+              >
+                <input
+                  type="text"
+                  value={msgText}
+                  onChange={(e) => setMsgText(e.target.value)}
+                  placeholder="메시지를 입력하세요..."
+                  className="flex-1 px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-blue-600"
+                />
+                <button
+                  type="submit"
+                  disabled={!msgText.trim() || sending}
+                  className="p-2.5 rounded-xl bg-[#0B1E3B] hover:bg-blue-700 disabled:opacity-40 text-white transition cursor-pointer shrink-0"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 우측 하단 플로팅 런처 버튼 */}
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="relative h-14 px-5 rounded-full bg-[#0B1E3B] hover:bg-blue-700 text-white shadow-xl border border-blue-800/60 flex items-center gap-2.5 transition-all cursor-pointer"
+      >
+        <MessageSquare className="w-5 h-5 text-blue-400" />
+        <span className="text-xs font-extrabold tracking-tight">메신저</span>
+
+        {totalUnread > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-extrabold flex items-center justify-center shadow-md">
+            {totalUnread > 99 ? '99+' : totalUnread}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
