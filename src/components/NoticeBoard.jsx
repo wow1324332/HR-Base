@@ -277,7 +277,7 @@ import { ROLES } from '../constants';
       <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
-            전 사업장 HR 공지사항
+            HR 공지사항
           </h3>
           <p className="text-xs text-slate-600 mt-0.5">
             본사 HR 총괄 주요 지침 및 인사 일정 공지를 확인하고 댓글로 소통합니다.
