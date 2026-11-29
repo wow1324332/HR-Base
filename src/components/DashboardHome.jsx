@@ -38,7 +38,7 @@ export default function DashboardHome({
 
         <button
           type="button"
-          onClick={() => onNavigate('requests')}
+          onClick={() => onNavigate('req-active')}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#0B1E3B] hover:bg-blue-50 text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
         >
           <span>{isMaster ? '대기 문서 처리하러 가기' : '문서 신청 · 수령 메뉴 이동'}</span>
@@ -97,7 +97,7 @@ export default function DashboardHome({
               return (
                 <div
                   key={branchName}
-                  onClick={() => onNavigate('requests')}
+                  onClick={() => onNavigate('req-active')}
                   className="p-3.5 rounded-xl bg-slate-50 hover:bg-blue-50/60 border border-slate-200/70 flex items-center justify-between transition cursor-pointer"
                 >
                   <div className="flex items-center gap-2">
@@ -130,7 +130,7 @@ export default function DashboardHome({
           </h3>
           <button
             type="button"
-            onClick={() => onNavigate('requests')}
+            onClick={() => onNavigate('req-active')}
             className="text-xs font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
           >
             전체 내역 보기 →
@@ -146,7 +146,7 @@ export default function DashboardHome({
             {recentList.map((req) => (
               <div
                 key={req.id}
-                onClick={() => onNavigate('requests')}
+                onClick={() => onNavigate(req.status === 'COMPLETED' ? 'req-history' : 'req-active')}
                 className="px-5 py-3.5 hover:bg-slate-50 flex items-center justify-between text-xs cursor-pointer transition"
               >
                 <div className="flex items-center gap-2.5 truncate">
