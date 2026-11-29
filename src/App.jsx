@@ -129,8 +129,8 @@ export default function App() {
   const menuTitleMap = {
     dashboard: '통합 대시보드',
     requests: isMaster ? '전 사업장 문서 접수 · 발급 관리' : `${user.branch} 문서 신청 · 수령`,
-    'user-approval': '회원 관리 · 가입 승인 관리',
-    'user-list': '회원 관리 · 가입 회원 정보',
+    'user-approval': '회원 관리 / 가입 승인 관리',
+    'user-list': '회원 관리 / 가입 회원 정보',
   };
 
   return (
