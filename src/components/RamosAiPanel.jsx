@@ -487,7 +487,7 @@ export default function RamosAiPanel({
     }
   };
 
-  // 피부양자 신청 시 채팅창 내 증빙 파일 업로드 처리
+  // 피부양자 신청 시 채팅창 내 증빙 파일 업로드 처리 (Storage 20MB 지원)
   const handleChatFileSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file || !intakeSession) return;
@@ -541,48 +541,7 @@ export default function RamosAiPanel({
         confirmIntake: true,
       });
     }
-    e.target.value = '';
-      setMessages((prev) => [
-        ...prev,
-        { id: `u_file_${Date.now()}`, role: 'user', text: `📎 파일 첨부: ${file.name}` },
-      ]);
 
-      const nextDraft = {
-        ...intakeSession.draft,
-        evidenceFile: fileObj,
-      };
-      const nextStep = findNextMissingStep(intakeSession.docType, nextDraft);
-
-      if (nextStep) {
-        const qText =
-          typeof nextStep.question === 'function'
-            ? nextStep.question(nextDraft)
-            : nextStep.question;
-        setIntakeSession({
-          ...intakeSession,
-          draft: nextDraft,
-          currentStepKey: nextStep.key,
-          awaitingConfirm: false,
-        });
-        appendAssistantMsg({
-          text: `파일(${file.name})이 확인되었습니다!\n\n${qText}`,
-          quickReplies: nextStep.quickReplies || null,
-          canCancelIntake: true,
-        });
-      } else {
-        setIntakeSession({
-          ...intakeSession,
-          draft: nextDraft,
-          currentStepKey: null,
-          awaitingConfirm: true,
-        });
-        appendAssistantMsg({
-          text: buildConfirmSummary(intakeSession.docType, nextDraft),
-          confirmIntake: true,
-        });
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
   };
 
