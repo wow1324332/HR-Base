@@ -68,6 +68,7 @@ export default function RequestBoard({
 
   // 신청 모달 상태 ('SELECT': 서류 선택 화면 | 'FORM': 선택된 양식 작성 화면)
   const [localModalOpen, setLocalModalOpen] = useState(false);
+  const [editingReq, setEditingReq] = useState(null);
   const [modalStep, setModalStep] = useState('SELECT');
   const isModalOpen = externalFormModal?.isOpen || localModalOpen;
 
@@ -108,6 +109,7 @@ export default function RequestBoard({
 
   const closeRequestModal = () => {
     setLocalModalOpen(false);
+    setEditingReq(null);
     if (setExternalFormModal) {
       setExternalFormModal({ isOpen: false, prefill: null });
     }
@@ -128,7 +130,46 @@ export default function RequestBoard({
     });
   };
 
-  // [MEMBER] 새 문서 신청 등록
+  // [MEMBER] 반려된 문서 기존 데이터 불러와 수정·재신청 모달 열기
+  const openResubmitModal = (reqItem) => {
+    const isEmploymentCert = reqItem.docType === DOC_CATEGORIES[0];
+    setEditingReq(reqItem);
+    setForm({
+      docType: reqItem.docType || DOC_CATEGORIES[0],
+      targetName: reqItem.targetName || '',
+      targetEmpNo: reqItem.targetEmpNo || '',
+      joinDate: reqItem.joinDate || '',
+      department: reqItem.department || '',
+      position: reqItem.position || '',
+      birthDate: reqItem.birthDate || '',
+      purpose: isEmploymentCert ? reqItem.purpose || '' : '',
+      quantity: reqItem.quantity || 1,
+      needWithholding: Boolean(reqItem.needWithholding),
+      withholdingYear: reqItem.withholdingYear || String(new Date().getFullYear() - 1),
+      withholdingQty: reqItem.withholdingQty || 1,
+      dependentName: reqItem.dependentName || '',
+      dependentRrn: reqItem.dependentRrn || '',
+      dependentRelation: reqItem.dependentRelation || '',
+      memo: reqItem.memo || '',
+    });
+
+    if (!isEmploymentCert && reqItem.evidenceFileDataUrl) {
+      setEvidenceFile({
+        name: reqItem.evidenceFileName || '기존 첨부 가족관계증명서',
+        existingUrl: reqItem.evidenceFileDataUrl,
+      });
+    } else {
+      setEvidenceFile(null);
+    }
+
+    setDetailReq(null);
+    setIsRejectMode(false);
+    setRejectReason('');
+    setModalStep('FORM');
+    setLocalModalOpen(true);
+  };
+
+  // [MEMBER] 새 문서 신청 등록 및 반려 건 보완 재신청
   const handleCreateRequest = async (e) => {
     e.preventDefault();
     const isEmploymentCert = form.docType === DOC_CATEGORIES[0];
@@ -138,28 +179,35 @@ export default function RequestBoard({
       return;
     }
 
-  setSubmitting(true);
+    setSubmitting(true);
     try {
-      let uploadedEvidence = null;
-      if (!isEmploymentCert && evidenceFile?.rawFile) {
-        uploadedEvidence = await uploadFileToStorage(
-          evidenceFile.rawFile,
-          `evidence_docs/${user.branch}`
-        );
+      let finalEvidenceName = null;
+      let finalEvidenceUrl = null;
+
+      if (!isEmploymentCert && evidenceFile) {
+        if (evidenceFile.rawFile) {
+          const uploadedEvidence = await uploadFileToStorage(
+            evidenceFile.rawFile,
+            `evidence_docs/${user.branch}`
+          );
+          finalEvidenceName = uploadedEvidence.name;
+          finalEvidenceUrl = uploadedEvidence.url;
+        } else if (evidenceFile.existingUrl) {
+          finalEvidenceName = evidenceFile.name;
+          finalEvidenceUrl = evidenceFile.existingUrl;
+        }
       }
 
       const summaryPurpose = isEmploymentCert
         ? form.purpose.trim()
         : `피부양자 등재 (${form.dependentName.trim()} · ${form.dependentRelation.trim()})`;
 
-      await addDoc(collection(db, 'hr_requests'), {
+      const formPayload = {
         docType: form.docType,
-        // 공통 임직원 정보
         targetName: form.targetName.trim(),
         targetEmpNo: form.targetEmpNo.trim(),
         joinDate: form.joinDate,
         department: form.department.trim(),
-        // 재직증명 신청서 전용 데이터
         position: isEmploymentCert ? form.position.trim() : '',
         birthDate: isEmploymentCert ? form.birthDate : '',
         purpose: summaryPurpose,
@@ -169,25 +217,34 @@ export default function RequestBoard({
           isEmploymentCert && form.needWithholding ? form.withholdingYear.trim() : '',
         withholdingQty:
           isEmploymentCert && form.needWithholding ? Number(form.withholdingQty) || 1 : 0,
-        // 건강보험 피부양자 신청서 전용 데이터
         dependentName: !isEmploymentCert ? form.dependentName.trim() : '',
         dependentRrn: !isEmploymentCert ? form.dependentRrn.trim() : '',
         dependentRelation: !isEmploymentCert ? form.dependentRelation.trim() : '',
-        evidenceFileName: uploadedEvidence ? uploadedEvidence.name : null,
-        evidenceFileDataUrl: uploadedEvidence ? uploadedEvidence.url : null,
-        // 메타 데이터
+        evidenceFileName: finalEvidenceName,
+        evidenceFileDataUrl: finalEvidenceUrl,
         memo: form.memo.trim(),
-        requesterUid: user.uid,
-        requesterName: user.name,
-        branch: user.branch,
-        status: 'PENDING',
-        issuedFiles: [],
-        fileName: null,
-        fileDataUrl: null,
-        masterComment: '',
-        createdAt: serverTimestamp(),
-        createdAtClient: Date.now(),
-      });
+        status: 'PENDING', // 재신청 시 다시 본사 대기중 상태로 전환
+      };
+
+      if (editingReq) {
+        await updateDoc(doc(db, 'hr_requests', editingReq.id), {
+          ...formPayload,
+          resubmittedAtClient: Date.now(),
+        });
+      } else {
+        await addDoc(collection(db, 'hr_requests'), {
+          ...formPayload,
+          requesterUid: user.uid,
+          requesterName: user.name,
+          branch: user.branch,
+          issuedFiles: [],
+          fileName: null,
+          fileDataUrl: null,
+          masterComment: '',
+          createdAt: serverTimestamp(),
+          createdAtClient: Date.now(),
+        });
+      }
 
       setForm(INITIAL_FORM);
       setEvidenceFile(null);
@@ -408,6 +465,7 @@ export default function RequestBoard({
               <button
                 type="button"
                 onClick={() => {
+                  setEditingReq(null);
                   setForm(INITIAL_FORM);
                   setEvidenceFile(null);
                   setModalStep('SELECT');
@@ -567,16 +625,28 @@ export default function RequestBoard({
                     </span>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRevealedRrnId(null);
-                          setDetailReq(req);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-2xs transition cursor-pointer"
-                      >
-                        상세 열람
-                      </button>
+                       {!isMaster && req.status === 'REJECTED' ? (
+                        <button
+                          type="button"
+                          onClick={() => openResubmitModal(req)}
+                          className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                        >
+                          보완 재신청
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRevealedRrnId(null);
+                            setIsRejectMode(false);
+                            setRejectReason('');
+                            setDetailReq(req);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                        >
+                          상세 열람
+                        </button>
+                      )}
 
                       {/* MASTER 전용: 발급 내역 화면에서 [폐기] 버튼 노출 */}
                       {isMaster && isHistoryMode && !isDiscarded && (
@@ -590,7 +660,7 @@ export default function RequestBoard({
                         </button>
                       )}
 
-                      {(isMaster || req.status === 'PENDING') && (
+                      {(isMaster || req.status === 'PENDING' || req.status === 'REJECTED') && (
                         <button
                           type="button"
                           onClick={() => handleDelete(req.id)}
@@ -719,8 +789,19 @@ export default function RequestBoard({
               /* STEP 2: 선택된 문서 전용 고대비 작성 양식 */
               <form
                 onSubmit={handleCreateRequest}
-                className="bg-slate-100 p-5 space-y-4 overflow-y-auto"
+                className="custom-scrollbar bg-slate-100 p-5 space-y-4 overflow-y-auto"
               >
+                {editingReq?.masterComment && (
+                  <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-xs">
+                    <span className="block text-[10px] font-extrabold text-rose-600 mb-0.5">
+                      본사 반려 사유 (확인 후 내용을 수정해 재접수해 주세요)
+                    </span>
+                    <p className="font-extrabold text-rose-900">
+                      {editingReq.masterComment}
+                    </p>
+                  </div>
+                )}
+
                 <div className="p-4 rounded-xl bg-slate-200/90 space-y-3">
                   <p className="text-xs font-extrabold text-[#0B1E3B]">
                     신청 대상 임직원 정보
@@ -965,7 +1046,11 @@ export default function RequestBoard({
                     disabled={submitting}
                     className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-50"
                   >
-                    {submitting ? '접수 중...' : '본사에 서류 접수하기'}
+                    {submitting
+                      ? '처리 중...'
+                      : editingReq
+                      ? '수정본 재접수하기'
+                      : '본사에 서류 접수하기'}
                   </button>
                 </div>
               </form>
@@ -1498,6 +1583,15 @@ export default function RequestBoard({
                     </button>
                   )}
                 </div>
+              ) : !isMaster && detailReq.status === 'REJECTED' ? (
+                <button
+                  type="button"
+                  onClick={() => openResubmitModal(detailReq)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                  <span>내용 수정 · 재신청하기</span>
+                </button>
               ) : (
                 <div />
               )}
