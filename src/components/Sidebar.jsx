@@ -5,6 +5,7 @@ import {
   Megaphone,
   FileSpreadsheet,
   CalendarCheck2,
+  ClipboardCheck,
   Users,
   ChevronDown,
   ChevronLeft,
@@ -383,6 +384,25 @@ export default function Sidebar({
               </div>
             )}
           </div>
+          {/* MASTER 전용: 외부 링크형 설문 관리 */}
+          {isMaster && (
+            <button
+              type="button"
+              onClick={() => setActiveMenu('surveys')}
+              title={isCollapsed ? '설문 관리' : ''}
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                activeMenu === 'surveys'
+                  ? 'bg-blue-600 text-white shadow-md'
+                  : 'text-blue-100/75 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <div className={`flex items-center gap-3 ${isCollapsed ? 'mx-auto' : ''}`}>
+                <ClipboardCheck className="w-4 h-4 shrink-0" />
+                {!isCollapsed && <span>설문 관리</span>}
+              </div>
+            </button>
+          )}
+
           {/* MASTER 전용: 회원 관리 (클릭 시 폴딩 해제 + 하위 2개 메뉴 펼침) */}
           {isMaster && (
             <div className="pt-0.5">
