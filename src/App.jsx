@@ -13,6 +13,8 @@ import UserApprovalBoard from './components/UserApprovalBoard';
 import MemberManageBoard from './components/MemberManageBoard';
 import FloatingMessenger from './components/FloatingMessenger';
 import RamosAiPanel from './components/RamosAiPanel';
+import SurveyBoard from './components/SurveyBoard';
+import PublicSurveyForm from './components/PublicSurveyForm';
 import { COMPANY_INFO, ROLES } from './constants';
 
 export default function App() {
@@ -26,6 +28,10 @@ export default function App() {
   const [memberUsers, setMemberUsers] = useState([]);
   const [notices, setNotices] = useState([]);
   const [attendanceReports, setAttendanceReports] = useState([]);
+  const [surveys, setSurveys] = useState([]);
+
+  // 외부 설문 링크(?surveyId=xxx) 접속 여부 감지
+  const publicSurveyId = new URLSearchParams(window.location.search).get('surveyId');
 
   // 향후 AI 봇이 신청 모달을 자동으로 띄울 때 사용할 상태
   const [externalFormModal, setExternalFormModal] = useState({
@@ -107,6 +113,22 @@ export default function App() {
     return () => unsubscribe();
   }, [user]);
 
+  // 설문조사 목록 실시간 구독 (MASTER 전용)
+  useEffect(() => {
+    if (!user || user.role !== ROLES.MASTER) {
+      setSurveys([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'hr_surveys'),
+      orderBy('createdAtClient', 'desc')
+    );
+    const unsubscribe = onSnapshot(q, (snap) => {
+      setSurveys(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    return () => unsubscribe();
+  }, [user]);
+
   // Firestore 지사 계정(hr_users) 실시간 구독
   useEffect(() => {
     const unsubscribeUsers = onSnapshot(
@@ -148,6 +170,11 @@ export default function App() {
     setIsLoadingBoard(false);
     localStorage.removeItem('ramos_hr_user');
   };
+
+  // 외부 설문 공유 링크(?surveyId=...)로 접속한 경우 로그인 없이 심플 설문 폼 단독 표시!
+  if (publicSurveyId) {
+    return <PublicSurveyForm surveyId={publicSurveyId} />;
+  }
 
   if (!user) {
     return <LoginModal onLoginSuccess={handleLoginSuccess} />;
@@ -194,6 +221,7 @@ export default function App() {
     'req-history': `${docGroupTitle} / 발급 내역`,
     'att-upload': `근태 관리 / ${isMaster ? '근태 보고 접수 · 확인' : '근태 등록하기'}`,
     'att-history': '근태 관리 / 보고 완료 내역',
+    surveys: '설문 관리',
     'user-approval': '회원 관리 / 가입 승인 관리',
     'user-list': '회원 관리 / 가입 회원 정보',
   };
@@ -281,6 +309,10 @@ export default function App() {
                 reports={scopedAttendance}
                 mode="history"
               />
+            )}
+
+            {activeMenu === 'surveys' && isMaster && (
+              <SurveyBoard user={user} surveys={surveys} />
             )}
 
             {activeMenu === 'user-approval' && isMaster && (
