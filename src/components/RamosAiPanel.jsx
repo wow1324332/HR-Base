@@ -24,9 +24,22 @@ const getThisYearMonth = () => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
 
-// 날짜 입력 정규화 헬퍼 (예: "19900512", "1990.5.12", "1990/05/12" -> "1990-05-12")
+const getOffsetDateYmd = (offsetDays = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+};
+
+  // 날짜 입력 정규화 헬퍼 ("오늘", "내일", "모레" 및 "20261205", "2026.12.5" 지원)
 const normalizeDateInput = (raw) => {
-  const cleaned = raw.trim().replace(/[./\s년월]/g, '-').replace(/일/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  const t = raw.trim();
+  if (t.includes('오늘') || t.includes('당일')) return getOffsetDateYmd(0);
+  if (t.includes('내일')) return getOffsetDateYmd(1);
+  if (t.includes('모레')) return getOffsetDateYmd(2);
+
+  const cleaned = t.replace(/[./\s년월]/g, '-').replace(/일/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
   if (/^\d{8}$/.test(cleaned)) {
     return `${cleaned.slice(0, 4)}-${cleaned.slice(4, 6)}-${cleaned.slice(6, 8)}`;
   }
@@ -77,6 +90,12 @@ const EMPLOYMENT_STEPS = [
     question: '원천징수영수증 **신청 수량(부)**을 알려주세요. (예: 1)',
     type: 'number',
   },
+{
+    key: 'desiredDate',
+    question: '이 서류가 언제까지 필요한지 **희망 처리일**을 알려주세요! (버튼 선택 또는 YYYY-MM-DD 입력)',
+    type: 'futureDate',
+    quickReplies: ['오늘 당일', '내일까지', '모레까지'],
+  },
   {
     key: 'memo',
     question: '본사에 전달할 **추가 메모**가 있다면 적어주세요. (없으면 "없음" 입력)',
@@ -109,6 +128,12 @@ const DEPENDENT_STEPS = [
     key: 'evidenceFile',
     question: '필수 증빙 서류인 **가족관계증명서(상세)** 파일을 아래 버튼으로 첨부해 주세요. (500KB 이하)',
     type: 'file',
+  },
+{
+    key: 'desiredDate',
+    question: '이 서류가 언제까지 필요한지 **희망 처리일**을 알려주세요! (버튼 선택 또는 YYYY-MM-DD 입력)',
+    type: 'futureDate',
+    quickReplies: ['오늘 당일', '내일까지', '모레까지'],
   },
   {
     key: 'memo',
@@ -274,6 +299,7 @@ export default function RamosAiPanel({
             ? `신청함 (${draft.withholdingYear}년 · ${draft.withholdingQty}부)`
             : '미신청'
         }\n` +
+        `• 희망 처리 기한: ${draft.desiredDate}\n` +
         `• 전달 메모: ${draft.memo === '없음' ? '-' : draft.memo}`
       );
     }
@@ -284,6 +310,7 @@ export default function RamosAiPanel({
       `• 입사일자: ${draft.joinDate}\n` +
       `• 등재 피부양자: ${draft.dependentName} (${draft.dependentRelation})\n` +
       `• 증빙 첨부: ${draft.evidenceFile?.name || '첨부 완료'}\n` +
+      `• 희망 처리 기한: ${draft.desiredDate}\n` +
       `• 전달 메모: ${draft.memo === '없음' ? '-' : draft.memo}`
     );
   };
@@ -316,6 +343,7 @@ export default function RamosAiPanel({
         targetEmpNo: draft.targetEmpNo.trim(),
         joinDate: draft.joinDate,
         department: draft.department.trim(),
+        desiredDate: draft.desiredDate,
         position: isEmploymentCert ? draft.position.trim() : '',
         birthDate: isEmploymentCert ? draft.birthDate : '',
         purpose: summaryPurpose,
@@ -404,11 +432,19 @@ export default function RamosAiPanel({
     let parsedVal = answerText.trim();
 
     // 타입별 유효성 검증 및 자동 변환
-    if (currentStep.type === 'date') {
+    if (currentStep.type === 'date' || currentStep.type === 'futureDate') {
       const normalized = normalizeDateInput(parsedVal);
       if (!normalized) {
         appendAssistantMsg({
-          text: '날짜 형식을 인식하지 못했어요. **YYYY-MM-DD** 또는 **8자리 숫자(예: 20220302)** 형태로 다시 알려주세요!',
+          text: '날짜 형식을 인식하지 못했어요. **오늘/내일** 또는 **YYYY-MM-DD (예: 2026-12-05)** 형태로 알려주세요!',
+          quickReplies: currentStep.quickReplies || null,
+        });
+        return;
+      }
+      if (currentStep.type === 'futureDate' && normalized < getOffsetDateYmd(0)) {
+        appendAssistantMsg({
+          text: '희망 처리일은 **오늘 이후 날짜**로만 지정할 수 있어요. 다시 선택해 주세요!',
+          quickReplies: currentStep.quickReplies || null,
         });
         return;
       }
