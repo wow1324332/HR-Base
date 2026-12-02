@@ -216,7 +216,7 @@ export default function CustomDatePicker({
                     }}
                     className={`h-7 rounded-lg text-xs transition ${
                       isDisabled
-                        ? 'text-slate-300 cursor-not-allowed'
+                        ? 'text-slate-300 cursor-default select-none'
                         : isSelected
                         ? 'bg-blue-600 text-white font-extrabold shadow-xs cursor-pointer'
                         : isToday
