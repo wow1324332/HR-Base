@@ -22,6 +22,11 @@ export default function App() {
   const [isLoadingBoard, setIsLoadingBoard] = useState(false);
   const [activeMenu, setActiveMenu] = useState('dashboard'); // 'dashboard' | 'requests' | 'users'
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isBoardScrolled, setIsBoardScrolled] = useState(false);
+
+  useEffect(() => {
+    setIsBoardScrolled(false);
+  }, [activeMenu]);
 
   // Firestore 실시간 신청 목록 및 지사 계정 상태
   const [requests, setRequests] = useState([]);
@@ -244,8 +249,14 @@ export default function App() {
 
       {/* 우측 메인 컨텐츠 컬럼 (상단 헤더 고정 + 하단 영역 분리) */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* 상단 슬림 페이지 헤더 (고정) */}
-        <header className="h-20 shrink-0 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 px-6 flex items-center justify-between z-20 shadow-xs">
+      {/* 상단 슬림 페이지 헤더 (스크롤 시 자연스러운 깊이감 그림자 전환) */}
+        <header
+          className={`h-20 shrink-0 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 px-6 flex items-center justify-between z-20 transition-shadow duration-200 ${
+            isBoardScrolled
+              ? 'shadow-[0_8px_20px_-8px_rgba(11,30,59,0.15)]'
+              : 'shadow-xs'
+          }`}
+        >
           <div className="flex items-center gap-2.5">
             <span className="w-1.5 h-5 rounded-full bg-blue-600" />
             <h1 className="text-base font-extrabold text-[#0B1E3B] tracking-tight">
@@ -258,13 +269,23 @@ export default function App() {
         </header>
 
         {/* 본문(독립 스크롤) + 우측 AI 비서(완전 고정) 그리드 */}
-        <div className="relative flex-1 min-h-0 overflow-hidden flex flex-col">
-          {/* 스크롤 상단 칼잘림 방지용 부드러운 그라데이션 페이드 레이어 */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-[#F4F7FB] via-[#F4F7FB]/85 to-transparent z-10" />
+        <main
+          onScroll={(e) => setIsBoardScrolled(e.currentTarget.scrollTop > 4)}
+          className="custom-scrollbar flex-1 min-h-0 max-w-7xl w-full mx-auto px-6 grid grid-cols-1 xl:grid-cols-12 gap-6 overflow-y-auto xl:overflow-hidden"
+        >
+          {/* 선택된 사이드바 메뉴에 따른 화면 전환 (좌측 8칸 · 전용 커스텀 스크롤) */}
+          <div className="relative xl:col-span-8 xl:h-full xl:min-h-0 flex flex-col">
+            {/* 스크롤 내릴 때만 좌측 보드 상단 경계에 얇게 켜지는 마이크로 블러 페이드 */}
+            <div
+              className={`pointer-events-none hidden xl:block absolute top-0 left-0 right-3 h-4 bg-gradient-to-b from-[#F4F7FB]/85 via-[#F4F7FB]/30 to-transparent backdrop-blur-[1.5px] z-10 transition-opacity duration-200 ${
+                isBoardScrolled ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
 
-          <main className="custom-scrollbar flex-1 min-h-0 max-w-7xl w-full mx-auto px-6 grid grid-cols-1 xl:grid-cols-12 gap-6 overflow-y-auto xl:overflow-hidden">
-            {/* 선택된 사이드바 메뉴에 따른 화면 전환 (좌측 8칸 · 전용 커스텀 스크롤) */}
-            <section className="custom-scrollbar xl:col-span-8 xl:h-full xl:overflow-y-auto xl:pr-2 pt-6 pb-8">
+            <section
+              onScroll={(e) => setIsBoardScrolled(e.currentTarget.scrollTop > 4)}
+              className="custom-scrollbar flex-1 xl:h-full xl:overflow-y-auto xl:pr-2 pt-6 pb-8"
+            >
           {activeMenu === 'dashboard' && (
               <DashboardHome
                 user={user}
@@ -327,26 +348,26 @@ export default function App() {
               <MemberManageBoard memberUsers={memberUsers} />
             )}
           </section>
+          </div>
 
-            {/* 우측 고정형 AI 업무 비서 패널 (4칸 · 메신저 버튼 여유 공간 확보) */}
-            <aside className="xl:col-span-4 pt-6 pb-20 xl:pb-0 xl:h-full xl:overflow-hidden">
-              <RamosAiPanel
-                user={user}
-                scopedRequests={scopedRequests}
-                notices={notices}
-                scopedAttendance={scopedAttendance}
-                pendingUserCount={pendingUserCount}
-                onNavigate={setActiveMenu}
-                onOpenRequestModal={(prefillData) =>
-                  setExternalFormModal({
-                    isOpen: true,
-                    prefill: prefillData,
-                  })
-                }
-              />
-            </aside>
-          </main>
-        </div>
+          {/* 우측 고정형 AI 업무 비서 패널 (4칸 · 메신저 버튼 여유 공간 확보) */}
+          <aside className="xl:col-span-4 pt-6 pb-20 xl:pb-0 xl:h-full xl:overflow-hidden">
+            <RamosAiPanel
+              user={user}
+              scopedRequests={scopedRequests}
+              notices={notices}
+              scopedAttendance={scopedAttendance}
+              pendingUserCount={pendingUserCount}
+              onNavigate={setActiveMenu}
+              onOpenRequestModal={(prefillData) =>
+                setExternalFormModal({
+                  isOpen: true,
+                  prefill: prefillData,
+                })
+              }
+            />
+          </aside>
+        </main>
       </div>
 
       {/* 우측 하단 실시간 플로팅 메신저 (MASTER ↔ MEMBER 1:1 및 단체 초대) */}
