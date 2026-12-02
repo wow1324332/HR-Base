@@ -7,6 +7,9 @@ import {
   ArrowRight,
   Building2,
   FileText,
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
 } from 'lucide-react';
 import { ROLES, BRANCH_LIST } from '../constants';
 
@@ -19,6 +22,30 @@ export default function DashboardHome({
 }) {
   const isMaster = user.role === ROLES.MASTER;
   const recentList = scopedRequests.slice(0, 5);
+
+  const now = new Date();
+  const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const pendingWithDesired = (scopedRequests || []).filter(
+    (r) => r.status === 'PENDING' && r.desiredDate
+  );
+
+  const overdueTasks = pendingWithDesired
+    .filter((r) => r.desiredDate < todayYmd)
+    .sort((a, b) => a.desiredDate.localeCompare(b.desiredDate));
+
+  const todayTasks = pendingWithDesired.filter(
+    (r) => r.desiredDate === todayYmd
+  );
+
+  const getOverdueDays = (ymd) => {
+    const targetMs = new Date(`${ymd}T00:00:00`).getTime();
+    const todayMs = new Date(`${todayYmd}T00:00:00`).getTime();
+    return Math.abs(Math.round((targetMs - todayMs) / (1000 * 60 * 60 * 24)));
+  };
 
   return (
     <div className="space-y-6">
@@ -45,6 +72,127 @@ export default function DashboardHome({
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
+
+      {/* MASTER 전용: 기한 경과 미처리 알림 & 오늘 해야 할 일 브리핑 */}
+      {isMaster && (
+        overdueTasks.length === 0 && todayTasks.length === 0 ? (
+          <div className="bg-emerald-50/80 border border-emerald-200/90 rounded-2xl px-5 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <p className="text-xs font-extrabold text-emerald-950">
+                오늘 마감 예정이거나 처리 기한이 지난 긴급 문서 요청이 없습니다.
+              </p>
+            </div>
+            <span className="text-[11px] font-bold text-emerald-700 shrink-0">
+              기준일 {todayYmd.replace(/-/g, '.')}
+            </span>
+          </div>
+        ) : (
+          <div
+            className={`grid grid-cols-1 ${
+              overdueTasks.length > 0 && todayTasks.length > 0 ? 'lg:grid-cols-2' : ''
+            } gap-4`}
+          >
+            {/* 1. 기한이 지난 미처리 요청 */}
+            {overdueTasks.length > 0 && (
+              <div className="bg-white rounded-2xl border border-rose-200 shadow-sm overflow-hidden">
+                <div className="px-5 py-3.5 bg-rose-50/90 border-b border-rose-100 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-extrabold text-rose-950">
+                        아직 처리하지 않은 일들이 있어요
+                      </h3>
+                      <p className="text-[11px] text-rose-700 font-semibold">
+                        희망 처리 기한이 지난 요청 {overdueTasks.length}건
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-extrabold shrink-0">
+                    지연 {overdueTasks.length}건
+                  </span>
+                </div>
+
+                <div className="p-3.5 space-y-2">
+                  {overdueTasks.map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => onNavigate('req-active')}
+                      className="px-3.5 py-2.5 rounded-xl bg-rose-50/40 hover:bg-rose-100/60 border border-rose-200/70 flex items-center justify-between gap-2 cursor-pointer transition group"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 text-xs">
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-rose-200 text-[#0B1E3B] text-[11px] font-extrabold shrink-0">
+                          {item.branch}
+                        </span>
+                        <strong className="font-extrabold text-slate-900 group-hover:text-rose-700 truncate">
+                          {item.targetName}
+                        </strong>
+                        <span className="text-slate-500 text-[11px] truncate">
+                          · {item.docType}
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-rose-600 shrink-0">
+                        {item.desiredDate.slice(5).replace('-', '.')} 희망 ({getOverdueDays(item.desiredDate)}일 지남) →
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 2. 오늘까지 희망 처리일인 요청 (오늘 해야 할 일) */}
+            {todayTasks.length > 0 && (
+              <div className="bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden">
+                <div className="px-5 py-3.5 bg-amber-50/90 border-b border-amber-100 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                      <CalendarClock className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-extrabold text-slate-900">
+                        오늘까지 처리해야 할 일
+                      </h3>
+                      <p className="text-[11px] text-amber-800 font-semibold">
+                        오늘({todayYmd.slice(5).replace('-', '.')}) 희망 마감 문서 요청 {todayTasks.length}건
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-extrabold shrink-0">
+                    오늘 {todayTasks.length}건
+                  </span>
+                </div>
+
+                <div className="p-3.5 space-y-2">
+                  {todayTasks.map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => onNavigate('req-active')}
+                      className="px-3.5 py-2.5 rounded-xl bg-amber-50/40 hover:bg-amber-100/60 border border-amber-200/80 flex items-center justify-between gap-2 cursor-pointer transition group"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 text-xs">
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-[#0B1E3B] text-[11px] font-extrabold shrink-0">
+                          {item.branch}
+                        </span>
+                        <strong className="font-extrabold text-slate-900 group-hover:text-amber-800 truncate">
+                          {item.targetName}
+                        </strong>
+                        <span className="text-slate-500 text-[11px] truncate">
+                          · {item.docType}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-extrabold text-amber-700 shrink-0">
+                        오늘 마감 처리하기 →
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      )}
 
       {/* 핵심 지표 카드 3종 */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -149,11 +297,24 @@ export default function DashboardHome({
                 onClick={() => onNavigate(req.status === 'COMPLETED' ? 'req-history' : 'req-active')}
                 className="px-5 py-3.5 hover:bg-slate-50 flex items-center justify-between text-xs cursor-pointer transition"
               >
-                <div className="flex items-center gap-2.5 truncate">
+                <div className="flex items-center gap-2 truncate">
                   <span className="font-bold text-slate-500">[{req.branch}]</span>
-                  <span className="font-extrabold text-slate-900">
+                  <span className="font-extrabold text-slate-900 truncate">
                     {req.docType} - {req.targetName}
                   </span>
+                  {req.status === 'PENDING' && req.desiredDate && (
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
+                        req.desiredDate < todayYmd
+                          ? 'bg-rose-100 text-rose-700'
+                          : req.desiredDate === todayYmd
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {req.desiredDate.slice(5).replace('-', '.')} 희망
+                    </span>
+                  )}
                 </div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
