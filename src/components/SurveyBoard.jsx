@@ -237,22 +237,26 @@ export default function SurveyBoard({ user, surveys = [] }) {
     }
   };
 
-  // 1인 1행 분리된 전체 참석자 플랫 리스트 생성
-  const flatAttendees = responses.flatMap((res) =>
-    (res.attendees || []).map((att, idx) => ({
+  // 1인 1행 분리된 전체 참석자 플랫 리스트 생성 (본인 1번 카드의 직함 포함 성함을 최우선 기준으로 사용)
+  const flatAttendees = responses.flatMap((res) => {
+    const mainAttendeeName =
+      res.attendees?.[0]?.name?.trim() || res.repName?.trim() || '';
+
+    return (res.attendees || []).map((att, idx) => ({
       responseId: res.id,
       resDoc: res,
-      repName: res.repName,
+      isMain: idx === 0,
+      repName: mainAttendeeName,
       phoneLast4: res.phoneLast4,
       commonMemo: res.commonMemo || '',
       updatedAtClient: res.updatedAtClient,
       attId: att.id,
-      attendeeName: att.name,
-      relation: idx === 0 ? '본인' : att.relation || '동반인',
+      attendeeName: (att.name || '').trim(),
+      relation: idx === 0 ? '본인' : (att.relation || '').trim() || '동반인',
       answers: att.answers || {},
       seat: res.seatMap?.[att.id] || '',
-    }))
-  );
+    }));
+  });
 
   // 현장 서빙 및 결과 보고용 엑셀(CSV) 다운로드
   const handleExportCsv = () => {
@@ -260,9 +264,9 @@ export default function SurveyBoard({ user, surveys = [] }) {
     const qList = activeSurvey.questions || [];
     const headers = [
       '좌석번호',
-      '대표응답자',
-      '참석자성명',
-      '구분(관계)',
+      '기준 참석자(본인)',
+      '참석자 성명',
+      '구분(관계 상세)',
       ...qList.map((q) => q.title),
       '특이사항/메모',
       '연락처뒷자리',
@@ -273,18 +277,43 @@ export default function SurveyBoard({ user, surveys = [] }) {
       return `"${str}"`;
     };
 
-    const rows = flatAttendees.map((row) => [
-      row.seat,
-      row.repName,
-      row.attendeeName,
-      row.relation,
-      ...qList.map((q) => {
-        const ans = row.answers[q.id];
-        return Array.isArray(ans) ? ans.join(', ') : ans || '';
-      }),
-      row.commonMemo,
-      row.phoneLast4,
-    ]);
+    const rows = flatAttendees.map((row) => {
+      let csvAttendeeName = row.attendeeName;
+      let csvRelation = row.relation;
+
+      // 동반인 행일 경우: 성함과 관계 열 모두에 '누구의 동반인/배우자인지' 명확히 병기
+      if (!row.isMain) {
+        const isGenericName =
+          !csvAttendeeName ||
+          csvAttendeeName === row.relation ||
+          ['배우자', '동반인', '가족', '처', '남편'].includes(csvAttendeeName);
+
+        if (isGenericName) {
+          csvAttendeeName = row.repName
+            ? `${row.repName} ${row.relation}`
+            : row.relation;
+        } else if (row.repName && !csvAttendeeName.includes(row.repName)) {
+          csvAttendeeName = `${csvAttendeeName} (${row.repName} 동반)`;
+        }
+
+        csvRelation = row.repName
+          ? `${row.repName}의 ${row.relation}`
+          : row.relation;
+      }
+
+      return [
+        row.seat,
+        row.repName,
+        csvAttendeeName,
+        csvRelation,
+        ...qList.map((q) => {
+          const ans = row.answers[q.id];
+          return Array.isArray(ans) ? ans.join(', ') : ans || '';
+        }),
+        row.commonMemo,
+        row.phoneLast4,
+      ];
+    });
 
     const csvContent =
       '\uFEFF' + // 한글 엑셀 깨짐 방지 BOM
