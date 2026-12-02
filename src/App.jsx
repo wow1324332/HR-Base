@@ -15,6 +15,7 @@ import FloatingMessenger from './components/FloatingMessenger';
 import RamosAiPanel from './components/RamosAiPanel';
 import SurveyBoard from './components/SurveyBoard';
 import PublicSurveyForm from './components/PublicSurveyForm';
+import ScheduleBoard from './components/ScheduleBoard';
 import { COMPANY_INFO, ROLES } from './constants';
 
 export default function App() {
@@ -34,6 +35,7 @@ export default function App() {
   const [notices, setNotices] = useState([]);
   const [attendanceReports, setAttendanceReports] = useState([]);
   const [surveys, setSurveys] = useState([]);
+  const [schedules, setSchedules] = useState([]);
 
   // 외부 설문 링크(?surveyId=xxx) 접속 여부 감지
   const publicSurveyId = new URLSearchParams(window.location.search).get('surveyId');
@@ -128,8 +130,24 @@ export default function App() {
       collection(db, 'hr_surveys'),
       orderBy('createdAtClient', 'desc')
     );
-    const unsubscribe = onSnapshot(q, (snap) => {
+  const unsubscribe = onSnapshot(q, (snap) => {
       setSurveys(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    return () => unsubscribe();
+  }, [user]);
+
+  // 통합 스케줄러 직접 등록 일정(hr_schedules) 실시간 구독
+  useEffect(() => {
+    if (!user) {
+      setSchedules([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'hr_schedules'),
+      orderBy('createdAtClient', 'desc')
+    );
+    const unsubscribe = onSnapshot(q, (snap) => {
+      setSchedules(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     return () => unsubscribe();
   }, [user]);
@@ -221,6 +239,7 @@ export default function App() {
   const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
   const menuTitleMap = {
     dashboard: '통합 대시보드',
+    scheduler: '통합 스케줄러',
     notices: '공지사항',
     'req-active': `${docGroupTitle} / ${isMaster ? '문서 접수 및 발급' : '문서 신청 및 진행'}`,
     'req-history': `${docGroupTitle} / 발급 내역`,
@@ -292,6 +311,16 @@ export default function App() {
                 scopedRequests={scopedRequests}
                 pendingCount={pendingCount}
                 completedCount={completedCount}
+                onNavigate={setActiveMenu}
+              />
+            )}
+
+            {activeMenu === 'scheduler' && (
+              <ScheduleBoard
+                user={user}
+                schedules={schedules}
+                notices={notices}
+                scopedRequests={scopedRequests}
                 onNavigate={setActiveMenu}
               />
             )}
