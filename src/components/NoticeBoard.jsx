@@ -26,7 +26,9 @@ import {
   Building2,
   Paperclip,
   Download,
+  CalendarClock,
 } from 'lucide-react';
+import CustomDatePicker from './CustomDatePicker';
 import { db } from '../firebaseConfig';
 import { ROLES } from '../constants';
 
@@ -49,6 +51,9 @@ import { ROLES } from '../constants';
     title: '',
     content: '',
     isPinned: false,
+    isSchedule: false,
+    scheduleStart: '',
+    scheduleEnd: '',
   });
   const [attachedFiles, setAttachedFiles] = useState([]);
   const fileInputRef = useRef(null);
@@ -126,7 +131,14 @@ import { ROLES } from '../constants';
   // [MASTER] 새 공지 작성 모달 열기
   const openCreateModal = () => {
     setEditingNotice(null);
-    setForm({ title: '', content: '', isPinned: false });
+    setForm({
+      title: '',
+      content: '',
+      isPinned: false,
+      isSchedule: false,
+      scheduleStart: '',
+      scheduleEnd: '',
+    });
     setAttachedFiles([]);
     setIsFormOpen(true);
   };
@@ -138,6 +150,9 @@ import { ROLES } from '../constants';
       title: (target.title || '').slice(0, 40),
       content: (target.content || '').slice(0, 1000),
       isPinned: Boolean(target.isPinned),
+      isSchedule: Boolean(target.isSchedule),
+      scheduleStart: target.scheduleStart || '',
+      scheduleEnd: target.scheduleEnd || '',
     });
     setAttachedFiles(Array.isArray(target.attachments) ? target.attachments : []);
     setIsFormOpen(true);
@@ -152,6 +167,21 @@ import { ROLES } from '../constants';
     const trimmedContent = form.content.trim().slice(0, 1000);
     if (!trimmedTitle || !trimmedContent) return;
 
+    if (form.isSchedule && (!form.scheduleStart || !form.scheduleEnd)) {
+      alert('스케줄 공지의 시작일과 완료 기한(종료일)을 모두 선택해 주세요.');
+      return;
+    }
+    if (form.isSchedule && form.scheduleEnd < form.scheduleStart) {
+      alert('완료 기한(종료일)은 시작일 이후 날짜로 설정해 주세요.');
+      return;
+    }
+
+    const schedulePayload = {
+      isSchedule: Boolean(form.isSchedule),
+      scheduleStart: form.isSchedule ? form.scheduleStart : null,
+      scheduleEnd: form.isSchedule ? form.scheduleEnd : null,
+    };
+
     setSavingNotice(true);
     try {
       if (editingNotice) {
@@ -159,6 +189,7 @@ import { ROLES } from '../constants';
           title: trimmedTitle,
           content: trimmedContent,
           isPinned: form.isPinned,
+          ...schedulePayload,
           attachments: attachedFiles,
           updatedAtClient: Date.now(),
         });
@@ -167,6 +198,7 @@ import { ROLES } from '../constants';
           title: trimmedTitle,
           content: trimmedContent,
           isPinned: form.isPinned,
+          ...schedulePayload,
           attachments: attachedFiles,
           readBy: ['MASTER'],
           authorName: user.name,
@@ -260,7 +292,41 @@ import { ROLES } from '../constants';
       n.content?.toLowerCase().includes(kw)
     );
   });
+// 스케줄 공지 기간 및 마감 D-Day 상태 계산 헬퍼 (통합 스케줄러 연동 규격)
+  const getScheduleBadgeInfo = (notice) => {
+    if (!notice?.isSchedule || !notice.scheduleStart || !notice.scheduleEnd) return null;
 
+    const now = new Date();
+    const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}-${String(now.getDate()).padStart(2, '0')}`;
+
+    const shortRange = `${notice.scheduleStart.slice(5).replace('-', '.')} ~ ${notice.scheduleEnd
+      .slice(5)
+      .replace('-', '.')}`;
+
+    if (todayYmd > notice.scheduleEnd) {
+      return { rangeText: shortRange, statusLabel: '기한종료', tone: 'ended' };
+    }
+    if (todayYmd === notice.scheduleEnd) {
+      return { rangeText: shortRange, statusLabel: '오늘마감', tone: 'urgent' };
+    }
+
+    const endMs = new Date(`${notice.scheduleEnd}T00:00:00`).getTime();
+    const todayMs = new Date(`${todayYmd}T00:00:00`).getTime();
+    const diffDays = Math.round((endMs - todayMs) / (1000 * 60 * 60 * 24));
+
+    if (todayYmd < notice.scheduleStart) {
+      return { rangeText: shortRange, statusLabel: '일정예정', tone: 'upcoming' };
+    }
+    if (diffDays <= 3) {
+      return { rangeText: shortRange, statusLabel: `마감 D-${diffDays}`, tone: 'urgent' };
+    }
+    return { rangeText: shortRange, statusLabel: `D-${diffDays}`, tone: 'active' };
+  };
+
+  const formatDate = (ms) => {
   const formatDate = (ms) => {
     if (!ms) return '방금 전';
     const d = new Date(ms);
@@ -360,6 +426,27 @@ import { ROLES } from '../constants';
                     </span>
                   )}
 
+                  {(() => {
+                    const sch = getScheduleBadgeInfo(notice);
+                    if (!sch) return null;
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold shrink-0 ${
+                          sch.tone === 'ended'
+                            ? 'bg-slate-300 text-slate-600'
+                            : sch.tone === 'urgent'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-indigo-100 text-indigo-800'
+                        }`}
+                      >
+                        <CalendarClock className="w-3 h-3" />
+                        <span>
+                          {sch.rangeText} ({sch.statusLabel})
+                        </span>
+                      </span>
+                    );
+                  })()}
+
                   <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition truncate">
                     {notice.title}
                   </span>
@@ -444,6 +531,35 @@ import { ROLES } from '../constants';
 
             {/* 본문 + 댓글 스크롤 영역 */}
             <div className="custom-scrollbar bg-slate-100 p-5 space-y-4 overflow-y-auto flex-1">
+              {/* 스케줄 공지인 경우 상단 일정 · 기한 배너 표시 */}
+              {detailNotice.isSchedule && detailNotice.scheduleStart && (
+                <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span className="text-xs font-extrabold text-[#0B1E3B]">
+                      업무 · 일정 기간 : {detailNotice.scheduleStart} ~ {detailNotice.scheduleEnd}
+                    </span>
+                  </div>
+                  {(() => {
+                    const sch = getScheduleBadgeInfo(detailNotice);
+                    if (!sch) return null;
+                    return (
+                      <span
+                        className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                          sch.tone === 'ended'
+                            ? 'bg-slate-200 text-slate-600'
+                            : sch.tone === 'urgent'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-indigo-600 text-white'
+                        }`}
+                      >
+                        {sch.statusLabel}
+                      </span>
+                    );
+                  })()}
+                </div>
+              )}
+
               {/* 공지 본문 카드 */}
               <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-3">
                 <div className="pb-3 border-b border-slate-200 space-y-1.5">
@@ -766,6 +882,80 @@ import { ROLES } from '../constants';
                     상단 필독 공지로 고정하기
                   </span>
                 </label>
+
+                {/* 스케줄 공지 선택 및 기간 설정 (향후 통합 스케줄러 연동) */}
+                <div className="pt-2.5 border-t border-slate-300/80 space-y-3">
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <div className="flex items-center gap-2">
+                      <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <div>
+                        <span className="block text-xs font-extrabold text-[#0B1E3B]">
+                          스케줄 공지로 설정 (기한 · 일정 지정)
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          지정한 시작일~완료기한이 통합 스케줄러 캘린더에 반영됩니다
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={form.isSchedule}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const now = new Date();
+                        const today = `${now.getFullYear()}-${String(
+                          now.getMonth() + 1
+                        ).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+                        setForm((prev) => ({
+                          ...prev,
+                          isSchedule: checked,
+                          scheduleStart: checked && !prev.scheduleStart ? today : prev.scheduleStart,
+                          scheduleEnd: checked && !prev.scheduleEnd ? today : prev.scheduleEnd,
+                        }));
+                      }}
+                      className="w-4 h-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </label>
+
+                  {form.isSchedule && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-white/80 p-3 rounded-xl border border-indigo-200">
+                      <div>
+                        <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                          시작일 *
+                        </label>
+                        <CustomDatePicker
+                          value={form.scheduleStart}
+                          onChange={(ymd) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              scheduleStart: ymd,
+                              scheduleEnd:
+                                prev.scheduleEnd && prev.scheduleEnd < ymd
+                                  ? ymd
+                                  : prev.scheduleEnd,
+                            }))
+                          }
+                          placeholder="시작일 선택"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                          완료 기한 (종료일) *
+                        </label>
+                        <CustomDatePicker
+                          value={form.scheduleEnd}
+                          minDate={form.scheduleStart}
+                          onChange={(ymd) =>
+                            setForm((prev) => ({ ...prev, scheduleEnd: ymd }))
+                          }
+                          placeholder="종료일 선택"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="pt-1 flex justify-end gap-2">
