@@ -1157,8 +1157,8 @@ export default function RamosAiPanel({
         { label: '진행 현황', icon: ClipboardList, prompt: '현재 진행 현황 요약해줘' },
       ];
 
-  return (
-    <div className="bg-[#0B1E3B] text-white rounded-2xl p-5 shadow-lg border border-blue-900/50 flex flex-col h-[560px] xl:h-full xl:max-h-[calc(100vh-8rem)]">
+return (
+    <div className="bg-[#0B1E3B] text-white rounded-2xl p-5 shadow-lg border border-blue-900/50 flex flex-col h-[520px] xl:h-[calc(100vh-12rem)]">
       {/* 숨겨진 증빙 파일 업로더 (피부양자 대화형 접수용) */}
     <input
         ref={chatFileInputRef}
