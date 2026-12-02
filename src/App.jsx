@@ -227,9 +227,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB] text-slate-900 flex">
+    <div className="h-screen overflow-hidden bg-[#F4F7FB] text-slate-900 flex">
       {/* 좌측 폴딩 사이드바 */}
-       <Sidebar
+      <Sidebar
         user={user}
         activeMenu={activeMenu}
         setActiveMenu={setActiveMenu}
@@ -242,10 +242,10 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* 우측 메인 컨텐츠 컬럼 */}
-      <div className="flex-1 flex flex-col min-w-0">
-      {/* 상단 슬림 페이지 헤더 */}
-        <header className="h-20 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 px-6 flex items-center justify-between sticky top-0 z-20 shadow-xs">
+      {/* 우측 메인 컨텐츠 컬럼 (상단 헤더 고정 + 하단 영역 분리) */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* 상단 슬림 페이지 헤더 (고정) */}
+        <header className="h-20 shrink-0 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 px-6 flex items-center justify-between z-20 shadow-xs">
           <div className="flex items-center gap-2.5">
             <span className="w-1.5 h-5 rounded-full bg-blue-600" />
             <h1 className="text-base font-extrabold text-[#0B1E3B] tracking-tight">
@@ -257,10 +257,10 @@ export default function App() {
           </div>
         </header>
 
-        {/* 본문 + 우측 AI 비서 그리드 */}
-        <main className="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 xl:grid-cols-12 gap-6">
-          {/* 선택된 사이드바 메뉴에 따른 화면 전환 (좌측 8칸) */}
-          <section className="xl:col-span-8">
+        {/* 본문(독립 스크롤) + 우측 AI 비서(완전 고정) 그리드 */}
+        <main className="custom-scrollbar flex-1 min-h-0 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 xl:grid-cols-12 gap-6 overflow-y-auto xl:overflow-hidden">
+          {/* 선택된 사이드바 메뉴에 따른 화면 전환 (좌측 8칸 · 전용 커스텀 스크롤) */}
+          <section className="custom-scrollbar xl:col-span-8 xl:h-full xl:overflow-y-auto xl:pr-2 pb-6">
           {activeMenu === 'dashboard' && (
               <DashboardHome
                 user={user}
@@ -324,8 +324,8 @@ export default function App() {
             )}
           </section>
 
-      {/* 우측 고정형 AI 업무 비서 패널 (4칸) */}
-          <aside className="xl:col-span-4">
+          {/* 우측 고정형 AI 업무 비서 패널 (4칸 · 흔들림 없이 완전 고정) */}
+          <aside className="xl:col-span-4 xl:h-full xl:overflow-hidden">
             <RamosAiPanel
               user={user}
               scopedRequests={scopedRequests}
