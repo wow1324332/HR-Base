@@ -466,19 +466,28 @@ export default function SurveyBoard({ user, surveys = [] }) {
                 </p>
               </div>
             ) : (
-              <div className="custom-scrollbar overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-xs text-left border-collapse">
+            <div className="custom-scrollbar overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full min-w-max text-xs text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#0B1E3B] text-white">
-                      <th className="py-2.5 px-3 font-extrabold w-28">좌석 / 테이블</th>
-                      <th className="py-2.5 px-3 font-extrabold">참석자 성명</th>
-                      <th className="py-2.5 px-3 font-extrabold">구분</th>
-                      {(activeSurvey.questions || []).map((q) => (
-                        <th key={q.id} className="py-2.5 px-3 font-extrabold min-w-[140px]">
-                          {q.title}
+                    <tr className="bg-[#0B1E3B] text-white whitespace-nowrap">
+                      <th className="py-3 px-3.5 font-extrabold w-28">좌석 / 테이블</th>
+                      <th className="py-3 px-3.5 font-extrabold">참석자 성명</th>
+                      <th className="py-3 px-3.5 font-extrabold text-center w-24">구분</th>
+                      {(activeSurvey.questions || []).map((q, qIdx) => (
+                        <th
+                          key={q.id}
+                          title={q.title}
+                          className="py-3 px-3.5 font-extrabold"
+                        >
+                          <div className="max-w-[240px] truncate">
+                            <span className="text-sky-300 mr-1">Q{qIdx + 1}.</span>
+                            {q.title}
+                          </div>
                         </th>
                       ))}
-                      <th className="py-2.5 px-3 font-extrabold">특이사항 메모</th>
+                      <th className="py-3 px-3.5 font-extrabold min-w-[160px]">
+                        특이사항 메모
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 bg-white">
@@ -486,7 +495,7 @@ export default function SurveyBoard({ user, surveys = [] }) {
                       const draftKey = `${row.responseId}__${row.attId}`;
                       return (
                         <tr key={draftKey} className="hover:bg-blue-50/40 transition">
-                          <td className="py-2 px-3">
+                          <td className="py-2.5 px-3.5 whitespace-nowrap">
                             <input
                               type="text"
                               placeholder="예: A-1"
@@ -503,17 +512,17 @@ export default function SurveyBoard({ user, surveys = [] }) {
                               className="w-24 px-2.5 py-1 rounded-lg bg-slate-100 focus:bg-white border border-slate-300 focus:border-blue-600 text-xs font-extrabold text-[#0B1E3B] focus:outline-none"
                             />
                           </td>
-                          <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                          <td className="py-2.5 px-3.5 font-extrabold text-slate-900 whitespace-nowrap">
                             {row.attendeeName}
                             {row.relation !== '본인' && (
-                              <span className="block text-[10px] font-semibold text-slate-400">
+                              <span className="ml-1.5 text-[11px] font-semibold text-slate-400">
                                 ({row.repName} 동반)
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2.5 px-3.5 whitespace-nowrap text-center">
                             <span
-                              className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                              className={`inline-flex items-center justify-center whitespace-nowrap px-2.5 py-0.5 rounded-md text-[11px] font-extrabold ${
                                 row.relation === '본인'
                                   ? 'bg-slate-200 text-[#0B1E3B]'
                                   : 'bg-blue-100 text-blue-800'
@@ -525,12 +534,15 @@ export default function SurveyBoard({ user, surveys = [] }) {
                           {(activeSurvey.questions || []).map((q) => {
                             const ans = row.answers[q.id];
                             return (
-                              <td key={q.id} className="py-2.5 px-3 font-bold text-[#0B1E3B]">
+                              <td
+                                key={q.id}
+                                className="py-2.5 px-3.5 font-bold text-[#0B1E3B] whitespace-nowrap"
+                              >
                                 {Array.isArray(ans) ? ans.join(', ') : ans || '-'}
                               </td>
                             );
                           })}
-                          <td className="py-2.5 px-3 text-slate-600">
+                          <td className="py-2.5 px-3.5 text-slate-600 whitespace-nowrap">
                             {row.commonMemo || '-'}
                           </td>
                         </tr>
@@ -538,6 +550,7 @@ export default function SurveyBoard({ user, surveys = [] }) {
                     })}
                   </tbody>
                 </table>
+              </div>
               </div>
             )}
           </div>
