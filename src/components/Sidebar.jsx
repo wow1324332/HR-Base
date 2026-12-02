@@ -111,13 +111,13 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`bg-[#0B1E3B] text-white flex flex-col justify-between border-r border-blue-900/60 transition-all duration-300 shrink-0 select-none ${
+      className={`h-full overflow-hidden bg-[#0B1E3B] text-white flex flex-col justify-between border-r border-blue-900/60 transition-all duration-300 shrink-0 select-none ${
         isCollapsed ? 'w-20' : 'w-60'
       }`}
     >
-    {/* 상단 로고 & 폴딩 토글 버튼 */}
-      <div>
-        <div className="h-20 px-3 flex items-center justify-between border-b border-white/10 overflow-hidden">
+      {/* 상단 로고 & 폴딩 토글 버튼 */}
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="h-20 shrink-0 px-3 flex items-center justify-between border-b border-white/10 overflow-hidden">
           {!isCollapsed && (
             <div className="flex-1 h-full flex items-center justify-center overflow-hidden pr-1">
               <img
@@ -174,7 +174,7 @@ export default function Sidebar({
         </div>
 
 {/* 네비게이션 메뉴 리스트 */}
-        <nav className="p-3 space-y-1.5">
+           <nav className="custom-scrollbar flex-1 overflow-y-auto p-3 space-y-1.5">
           {menuItems
             .filter((item) => item.show)
             .map((item) => {
@@ -491,7 +491,7 @@ export default function Sidebar({
       </div>
 
       {/* 하단 로그아웃 버튼 */}
-      <div className="p-3 border-t border-white/10">
+      <div className="shrink-0 p-3 border-t border-white/10">
         <button
           type="button"
           onClick={onLogout}
