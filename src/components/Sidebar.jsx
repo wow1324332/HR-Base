@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
+  CalendarDays,
   Megaphone,
   FileSpreadsheet,
   CalendarCheck2,
@@ -98,6 +99,12 @@ export default function Sidebar({
       id: 'dashboard',
       label: '대시보드',
       icon: LayoutDashboard,
+      show: true,
+    },
+    {
+      id: 'scheduler',
+      label: '통합 스케줄러',
+      icon: CalendarDays,
       show: true,
     },
     {
