@@ -1158,7 +1158,7 @@ export default function RamosAiPanel({
       ];
 
   return (
-    <div className="bg-[#0B1E3B] text-white rounded-2xl p-5 shadow-lg border border-blue-900/50 flex flex-col h-[560px] sticky top-24">
+    <div className="bg-[#0B1E3B] text-white rounded-2xl p-5 shadow-lg border border-blue-900/50 flex flex-col h-[560px] xl:h-full xl:max-h-[calc(100vh-8rem)]">
       {/* 숨겨진 증빙 파일 업로더 (피부양자 대화형 접수용) */}
     <input
         ref={chatFileInputRef}
