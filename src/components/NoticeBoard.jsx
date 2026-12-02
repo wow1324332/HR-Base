@@ -327,7 +327,6 @@ import { ROLES } from '../constants';
   };
 
   const formatDate = (ms) => {
-  const formatDate = (ms) => {
     if (!ms) return '방금 전';
     const d = new Date(ms);
     return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(
