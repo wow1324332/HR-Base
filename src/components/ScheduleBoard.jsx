@@ -12,6 +12,7 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Plus,
   Megaphone,
   FileText,
@@ -23,46 +24,59 @@ import {
   Clock,
   CheckCircle2,
   AlertTriangle,
+  Globe,
+  Lock,
+  Users,
+  Check,
 } from 'lucide-react';
 import CustomDatePicker from './CustomDatePicker';
 import { db } from '../firebaseConfig';
 import { ROLES, BRANCH_LIST } from '../constants';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-const MAX_VISIBLE_LANES = 4; // 한 주에 동시에 보여줄 최대 막대 줄 수 (초과분은 +N 더보기로 표시)
+const MAX_VISIBLE_LANES = 4;
 
+// 알록달록한 색상을 배제하고 블루·네이비 계열의 명도/채도 차이로만 구분하는 톤온톤 팔레트
 const COLOR_THEMES = {
-  blue: {
-    label: '일반 업무',
-    bar: 'bg-blue-600 hover:bg-blue-700 text-white',
-    dot: 'bg-blue-600',
-    badge: 'bg-blue-50 text-blue-700 border-blue-200',
-  },
-  emerald: {
-    label: '행사 · 휴무',
-    bar: 'bg-emerald-600 hover:bg-emerald-700 text-white',
-    dot: 'bg-emerald-600',
-    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  },
-  violet: {
-    label: '회의 · 점검',
-    bar: 'bg-violet-600 hover:bg-violet-700 text-white',
-    dot: 'bg-violet-600',
-    badge: 'bg-violet-50 text-violet-700 border-violet-200',
-  },
-  rose: {
-    label: '중요 마감',
-    bar: 'bg-rose-600 hover:bg-rose-700 text-white',
-    dot: 'bg-rose-600',
-    badge: 'bg-rose-50 text-rose-700 border-rose-200',
-  },
-  navy: {
-    label: '기타 일정',
-    bar: 'bg-[#0B1E3B] hover:bg-slate-800 text-white',
+  deepNavy: {
+    label: '핵심 · 중요 일정',
+    bar: 'bg-[#0B1E3B] hover:bg-[#132C52] text-white',
     dot: 'bg-[#0B1E3B]',
-    badge: 'bg-slate-200 text-[#0B1E3B] border-slate-300',
+  },
+  royalBlue: {
+    label: '일반 업무',
+    bar: 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white',
+    dot: 'bg-[#1D4ED8]',
+  },
+  clearBlue: {
+    label: '일정 · 협업',
+    bar: 'bg-[#3B82F6] hover:bg-[#2563EB] text-white',
+    dot: 'bg-[#3B82F6]',
+  },
+  softSky: {
+    label: '회의 · 안내',
+    bar: 'bg-[#DBEAFE] hover:bg-[#BFDBFE] text-[#0B1E3B] border border-[#93C5FD]',
+    dot: 'bg-[#60A5FA]',
+  },
+  iceSlate: {
+    label: '참고 · 기타',
+    bar: 'bg-[#E2E8F0] hover:bg-[#CBD5E1] text-[#1E3A8A] border border-[#CBD5E1]',
+    dot: 'bg-[#94A3B8]',
   },
 };
+
+// 구버전 색상 키 호환 매핑
+const resolveTheme = (colorKey) => {
+  if (COLOR_THEMES[colorKey]) return COLOR_THEMES[colorKey];
+  if (colorKey === 'navy' || colorKey === 'rose') return COLOR_THEMES.deepNavy;
+  if (colorKey === 'blue') return COLOR_THEMES.royalBlue;
+  if (colorKey === 'emerald') return COLOR_THEMES.clearBlue;
+  if (colorKey === 'violet') return COLOR_THEMES.softSky;
+  return COLOR_THEMES.royalBlue;
+};
+
+// 회원 고유 식별키 추출 헬퍼 (uid 또는 id 또는 사번 기준 통일)
+const getMemberKey = (u) => String(u?.uid || u?.id || u?.empNo || '');
 
 const toYmd = (y, m, d) =>
   `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -77,10 +91,35 @@ export default function ScheduleBoard({
   schedules = [],
   notices = [],
   scopedRequests = [],
+  memberUsers = [],
   onNavigate,
 }) {
   const isMaster = user.role === ROLES.MASTER;
+  const myUserKey = getMemberKey(user);
   const todayYmd = getTodayYmd();
+
+  // 승인 완료된 회원 목록 (회원 관리 기준 · PENDING/REJECTED 제외)
+  const approvedMembers = useMemo(
+    () =>
+      (memberUsers || []).filter(
+        (m) => !m.status || m.status === 'APPROVED'
+      ),
+    [memberUsers]
+  );
+
+  // 사업장별 멤버 그룹핑
+  const membersByBranch = useMemo(() => {
+    const grouped = {};
+    BRANCH_LIST.forEach((b) => {
+      grouped[b] = [];
+    });
+    approvedMembers.forEach((m) => {
+      const b = m.branch || '기타';
+      if (!grouped[b]) grouped[b] = [];
+      grouped[b].push(m);
+    });
+    return grouped;
+  }, [approvedMembers]);
 
   // 현재 보고 있는 연/월 상태
   const [viewDate, setViewDate] = useState(() => {
@@ -88,32 +127,33 @@ export default function ScheduleBoard({
     return { year: now.getFullYear(), month: now.getMonth() + 1 };
   });
 
-  // 상단 카테고리 필터 ('ALL' | 'CUSTOM' | 'NOTICE' | 'REQUEST') & 완료 문서 표시 토글
+  // 상단 필터 상태
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [showCompletedReqs, setShowCompletedReqs] = useState(false);
   const [branchFilter, setBranchFilter] = useState('ALL');
 
-  // 일자 클릭 시 해당 날짜 전체 일정 브리핑 모달 ('YYYY-MM-DD' | null)
+  // 모달 상태
   const [selectedDayYmd, setSelectedDayYmd] = useState(null);
-
-  // 개별 막대(띠) 클릭 시 상세 열람 모달
   const [activeEvent, setActiveEvent] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // 직접 일정 등록 / 수정 폼 모달 상태
+  // 일정 등록 / 수정 모달 & 시네마틱 아코디언 상태
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(null);
+  const [expandedBranch, setExpandedBranch] = useState(null);
+  const [formNotice, setFormNotice] = useState('');
   const [saving, setSaving] = useState(false);
+
   const [form, setForm] = useState({
     title: '',
     startDate: todayYmd,
     endDate: todayYmd,
-    color: 'blue',
-    targetBranch: isMaster ? 'ALL' : user.branch,
+    color: 'royalBlue',
+    shareScope: 'ALL', // 'ALL' (전체공개) | 'SELECTED' (특정 멤버 지정 공개)
+    sharedMemberKeys: [],
     memo: '',
   });
 
-  // 월 이동 핸들러
   const moveMonth = (delta) => {
     setViewDate((prev) => {
       let nextM = prev.month + delta;
@@ -134,8 +174,34 @@ export default function ScheduleBoard({
     setViewDate({ year: now.getFullYear(), month: now.getMonth() + 1 });
   };
 
+  // 현재 접속자가 해당 스케줄을 볼 수 있는지 엄격 판별
+  const canViewSchedule = (s) => {
+    if (isMaster) return true;
+    // 작성자 본인은 항상 열람 가능
+    if (
+      (s.authorUid && s.authorUid === user.uid) ||
+      (s.authorKey && s.authorKey === myUserKey)
+    ) {
+      return true;
+    }
+
+    const scope = s.shareScope || 'ALL';
+    if (scope === 'ALL') {
+      // 구버전 targetBranch 데이터 호환
+      if (s.targetBranch && s.targetBranch !== 'ALL' && s.targetBranch !== user.branch) {
+        return false;
+      }
+      return true;
+    }
+
+    // 'SELECTED': 지정된 멤버 명단에 포함된 사람만 표시 (미포함 멤버는 아예 안 보임)
+    const allowedKeys = Array.isArray(s.sharedMemberKeys) ? s.sharedMemberKeys : [];
+    const candidates = [myUserKey, user.uid, user.empNo].filter(Boolean).map(String);
+    return candidates.some((k) => allowedKeys.includes(k));
+  };
+
   // ============================================================================
-  // 1. 3개 소스(직접 일정 + 스케줄 공지 + 문서 희망 처리일) 통합 정규화
+  // 1. 3개 소스(직접 일정 + 스케줄 공지 + 문서 희망 처리일) 통합 & 블루 톤온톤 매핑
   // ============================================================================
   const unifiedEvents = useMemo(() => {
     const list = [];
@@ -143,28 +209,27 @@ export default function ScheduleBoard({
     // (A) 스케줄러 직접 등록 일정 (hr_schedules)
     schedules.forEach((s) => {
       if (!s.startDate || !s.endDate) return;
-      // 권한 필터: MEMBER는 전사 공통('ALL') 또는 본인 사업장 일정만 표시
-      if (
-        !isMaster &&
-        s.targetBranch &&
-        s.targetBranch !== 'ALL' &&
-        s.targetBranch !== user.branch
-      ) {
-        return;
-      }
-      // MASTER 사업장 필터 적용 시
-      if (
-        isMaster &&
-        branchFilter !== 'ALL' &&
-        s.targetBranch !== 'ALL' &&
-        s.targetBranch !== branchFilter
-      ) {
-        return;
+      if (!canViewSchedule(s)) return;
+
+      // MASTER 상단 사업장 필터 동작
+      if (isMaster && branchFilter !== 'ALL') {
+        const scope = s.shareScope || 'ALL';
+        if (scope === 'SELECTED') {
+          const allowed = Array.isArray(s.sharedMemberKeys) ? s.sharedMemberKeys : [];
+          const hasBranchMember = (membersByBranch[branchFilter] || []).some((m) =>
+            allowed.includes(getMemberKey(m))
+          );
+          if (!hasBranchMember && s.authorBranch !== branchFilter) return;
+        } else if (s.targetBranch && s.targetBranch !== 'ALL' && s.targetBranch !== branchFilter) {
+          return;
+        }
       }
 
       const start = s.startDate;
       const end = s.endDate >= s.startDate ? s.endDate : s.startDate;
-      const theme = COLOR_THEMES[s.color] || COLOR_THEMES.blue;
+      const theme = resolveTheme(s.color);
+      const isPrivate = s.shareScope === 'SELECTED';
+      const memberCnt = Array.isArray(s.sharedMemberKeys) ? s.sharedMemberKeys.length : 0;
 
       list.push({
         uid: `custom_${s.id}`,
@@ -174,14 +239,14 @@ export default function ScheduleBoard({
         title: s.title,
         startDate: start,
         endDate: end,
-        branchLabel: s.targetBranch === 'ALL' ? '전사' : s.targetBranch,
+        isPrivate,
+        branchLabel: isPrivate ? `지정공개 ${memberCnt}명` : '전체공개',
         barClass: theme.bar,
-        colorKey: s.color || 'blue',
         raw: s,
       });
     });
 
-    // (B) 공지사항 중 '스케줄 공지' 연동 (hr_notices)
+    // (B) 스케줄 공지 연동 (딥 슬레이트 블루 톤)
     notices.forEach((n) => {
       if (!n.isSchedule || !n.scheduleStart || !n.scheduleEnd) return;
       const start = n.scheduleStart;
@@ -191,34 +256,36 @@ export default function ScheduleBoard({
         uid: `notice_${n.id}`,
         rawId: n.id,
         source: 'NOTICE',
-        priority: 1, // 공지 스케줄이 최상단 줄에 먼저 배치되도록 우선순위 부여
+        priority: 1,
         title: n.title,
         startDate: start,
         endDate: end,
-        branchLabel: '공지',
-        barClass: 'bg-indigo-600 hover:bg-indigo-700 text-white',
+        branchLabel: '스케줄 공지',
+        barClass: 'bg-[#1E3A8A] hover:bg-[#172554] text-white',
         raw: n,
       });
     });
 
-    // (C) 문서 접수 희망 처리일 연동 (hr_requests)
+    // (C) 문서 접수 희망 처리일 연동 (블루 명도/테두리 위계로 통일)
     scopedRequests.forEach((r) => {
       if (!r.desiredDate || r.isDiscarded || r.status === 'REJECTED') return;
       if (r.status === 'COMPLETED' && !showCompletedReqs) return;
       if (isMaster && branchFilter !== 'ALL' && r.branch !== branchFilter) return;
 
       let barClass =
-        'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300';
+        'bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1E40AF] border border-[#BFDBFE]';
       let statusPrefix = '희망';
 
       if (r.status === 'COMPLETED') {
-        barClass = 'bg-slate-200 hover:bg-slate-300 text-slate-500 line-through';
+        barClass = 'bg-slate-100 hover:bg-slate-200 text-slate-400 border border-slate-200 line-through';
         statusPrefix = '완료';
       } else if (r.desiredDate < todayYmd) {
-        barClass = 'bg-rose-600 hover:bg-rose-700 text-white';
+        // 지연 건: 가장 진한 미드나잇 네이비 + 밝은 스카이 포인트 보더로 강하게 식별
+        barClass = 'bg-[#071429] hover:bg-[#0B1E3B] text-sky-200 ring-1 ring-blue-400/50';
         statusPrefix = '지연';
       } else if (r.desiredDate === todayYmd) {
-        barClass = 'bg-amber-500 hover:bg-amber-600 text-white';
+        // 오늘 마감: 선명한 포커스 블루
+        barClass = 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white';
         statusPrefix = '오늘마감';
       }
 
@@ -236,7 +303,6 @@ export default function ScheduleBoard({
       });
     });
 
-    // 상단 카테고리 탭 필터링
     return list.filter((ev) =>
       categoryFilter === 'ALL' ? true : ev.source === categoryFilter
     );
@@ -246,14 +312,18 @@ export default function ScheduleBoard({
     scopedRequests,
     isMaster,
     user.branch,
+    user.uid,
+    user.empNo,
+    myUserKey,
     categoryFilter,
     showCompletedReqs,
     branchFilter,
+    membersByBranch,
     todayYmd,
   ]);
 
   // ============================================================================
-  // 2. 달력 주간(Week) 그리드 생성 & 연속 '띠(Multi-day Bar)' 레인 배치 계산
+  // 2. 달력 주간 그리드 & 연속 '띠(Multi-day Bar)' 레인 배치 계산
   // ============================================================================
   const calendarWeeks = useMemo(() => {
     const { year, month } = viewDate;
@@ -263,28 +333,17 @@ export default function ScheduleBoard({
 
     const cells = [];
 
-    // 이전 달 꼬리 날짜 채우기
     const prevY = month === 1 ? year - 1 : year;
     const prevM = month === 1 ? 12 : month - 1;
     for (let i = firstDayOfWeek - 1; i >= 0; i--) {
       const d = prevMonthLastDate - i;
-      cells.push({
-        ymd: toYmd(prevY, prevM, d),
-        dayNum: d,
-        isCurrentMonth: false,
-      });
+      cells.push({ ymd: toYmd(prevY, prevM, d), dayNum: d, isCurrentMonth: false });
     }
 
-    // 이번 달 날짜 채우기
     for (let d = 1; d <= daysInMonth; d++) {
-      cells.push({
-        ymd: toYmd(year, month, d),
-        dayNum: d,
-        isCurrentMonth: true,
-      });
+      cells.push({ ymd: toYmd(year, month, d), dayNum: d, isCurrentMonth: true });
     }
 
-    // 다음 달 앞부분 날짜 채우기 (7의 배수 맞춤)
     const nextY = month === 12 ? year + 1 : year;
     const nextM = month === 12 ? 1 : month + 1;
     let nextDay = 1;
@@ -296,7 +355,6 @@ export default function ScheduleBoard({
       });
     }
 
-    // 7일 단위로 주(Week) 분할 후 각 주에 걸치는 막대(Bar) 레인 배정
     const weeks = [];
     for (let w = 0; w < cells.length; w += 7) {
       const weekDays = cells.slice(w, w + 7).map((c, idx) => ({
@@ -308,7 +366,6 @@ export default function ScheduleBoard({
       const weekStart = weekDays[0].ymd;
       const weekEnd = weekDays[6].ymd;
 
-      // 이번 주와 하루라도 겹치는 모든 이벤트 추출 및 정렬 (시작 빠른 순 -> 기간 긴 순 -> 우선순위 순)
       const overlapping = unifiedEvents
         .filter((ev) => ev.endDate >= weekStart && ev.startDate <= weekEnd)
         .sort((a, b) => {
@@ -317,7 +374,7 @@ export default function ScheduleBoard({
           return a.priority - b.priority;
         });
 
-      const lanes = []; // lanes[laneIdx] = [occupied booleans for 0..6]
+      const lanes = [];
       const placedBars = [];
       const hiddenCountByCol = [0, 0, 0, 0, 0, 0, 0];
 
@@ -329,7 +386,6 @@ export default function ScheduleBoard({
         const colEnd = weekDays.findIndex((d) => d.ymd === clampedEnd);
         if (colStart === -1 || colEnd === -1) return;
 
-        // 비어 있는 가장 위쪽 레인(줄) 탐색
         let assignedLane = -1;
         for (let l = 0; l < lanes.length; l++) {
           let canFit = true;
@@ -381,33 +437,62 @@ export default function ScheduleBoard({
     return weeks;
   }, [viewDate, unifiedEvents, todayYmd]);
 
-  // 특정 날짜(YYYY-MM-DD)에 걸친 전체 일정 목록 조회
   const getEventsForDate = (ymd) =>
     unifiedEvents
       .filter((ev) => ev.startDate <= ymd && ev.endDate >= ymd)
       .sort((a, b) => a.priority - b.priority);
 
-  // 직접 등록한 일정의 수정·삭제 권한 여부
   const canManageCustom = (rawSchedule) => {
     if (!rawSchedule) return false;
     if (isMaster) return true;
     return (
       rawSchedule.authorUid === user.uid ||
-      (rawSchedule.targetBranch === user.branch && rawSchedule.authorRole !== ROLES.MASTER)
+      rawSchedule.authorKey === myUserKey
     );
   };
 
   // ============================================================================
-  // 3. 일정 등록 / 수정 / 삭제 핸들러
+  // 3. 멤버 공유 토글 헬퍼 & 일정 등록 / 수정 / 삭제 핸들러
   // ============================================================================
+  const toggleSingleMember = (memberKey) => {
+    setFormNotice('');
+    setForm((prev) => {
+      const exists = prev.sharedMemberKeys.includes(memberKey);
+      const nextKeys = exists
+        ? prev.sharedMemberKeys.filter((k) => k !== memberKey)
+        : [...prev.sharedMemberKeys, memberKey];
+      return { ...prev, sharedMemberKeys: nextKeys };
+    });
+  };
+
+  const toggleWholeBranch = (branchName) => {
+    setFormNotice('');
+    const branchMembers = membersByBranch[branchName] || [];
+    const branchKeys = branchMembers.map(getMemberKey).filter(Boolean);
+    if (branchKeys.length === 0) return;
+
+    setForm((prev) => {
+      const allSelected = branchKeys.every((k) =>
+        prev.sharedMemberKeys.includes(k)
+      );
+      const nextKeys = allSelected
+        ? prev.sharedMemberKeys.filter((k) => !branchKeys.includes(k))
+        : Array.from(new Set([...prev.sharedMemberKeys, ...branchKeys]));
+      return { ...prev, sharedMemberKeys: nextKeys };
+    });
+  };
+
   const openCreateModal = (defaultYmd = todayYmd) => {
     setEditingSchedule(null);
+    setFormNotice('');
+    setExpandedBranch(null);
     setForm({
       title: '',
       startDate: defaultYmd,
       endDate: defaultYmd,
-      color: 'blue',
-      targetBranch: isMaster ? 'ALL' : user.branch,
+      color: 'royalBlue',
+      shareScope: 'ALL',
+      sharedMemberKeys: !isMaster && myUserKey ? [myUserKey] : [],
       memo: '',
     });
     setSelectedDayYmd(null);
@@ -417,12 +502,17 @@ export default function ScheduleBoard({
 
   const openEditModal = (rawSchedule) => {
     setEditingSchedule(rawSchedule);
+    setFormNotice('');
+    setExpandedBranch(null);
     setForm({
       title: rawSchedule.title || '',
       startDate: rawSchedule.startDate || todayYmd,
       endDate: rawSchedule.endDate || rawSchedule.startDate || todayYmd,
-      color: rawSchedule.color || 'blue',
-      targetBranch: rawSchedule.targetBranch || (isMaster ? 'ALL' : user.branch),
+      color: COLOR_THEMES[rawSchedule.color] ? rawSchedule.color : 'royalBlue',
+      shareScope: rawSchedule.shareScope || 'ALL',
+      sharedMemberKeys: Array.isArray(rawSchedule.sharedMemberKeys)
+        ? rawSchedule.sharedMemberKeys
+        : [],
       memo: rawSchedule.memo || '',
     });
     setActiveEvent(null);
@@ -435,6 +525,26 @@ export default function ScheduleBoard({
     const cleanTitle = form.title.trim();
     if (!cleanTitle || !form.startDate || !form.endDate) return;
 
+    // 특정 멤버 지정 공개 선택 시 최소 1명 체크 검증 (단, 일반 멤버 본인은 자동 포함)
+    let finalSharedKeys = Array.from(new Set(form.sharedMemberKeys));
+    if (form.shareScope === 'SELECTED') {
+      if (!isMaster && myUserKey && !finalSharedKeys.includes(myUserKey)) {
+        finalSharedKeys.push(myUserKey);
+      }
+      if (finalSharedKeys.length === 0) {
+        setFormNotice('공개할 멤버를 최소 1명 이상 선택하거나 [전체 공개]로 변경해 주세요.');
+        return;
+      }
+    }
+
+    // 상세 모달 표기용 공유 멤버 이름 스냅샷
+    const sharedMemberSummary =
+      form.shareScope === 'SELECTED'
+        ? approvedMembers
+            .filter((m) => finalSharedKeys.includes(getMemberKey(m)))
+            .map((m) => `${m.name}(${m.branch})`)
+        : [];
+
     const finalEnd = form.endDate < form.startDate ? form.startDate : form.endDate;
     setSaving(true);
     try {
@@ -443,7 +553,10 @@ export default function ScheduleBoard({
         startDate: form.startDate,
         endDate: finalEnd,
         color: form.color,
-        targetBranch: isMaster ? form.targetBranch : user.branch,
+        shareScope: form.shareScope,
+        sharedMemberKeys: form.shareScope === 'SELECTED' ? finalSharedKeys : [],
+        sharedMemberSummary,
+        targetBranch: 'ALL',
         memo: form.memo.trim(),
       };
 
@@ -456,6 +569,7 @@ export default function ScheduleBoard({
         await addDoc(collection(db, 'hr_schedules'), {
           ...payload,
           authorUid: user.uid,
+          authorKey: myUserKey,
           authorName: user.name,
           authorBranch: user.branch,
           authorRole: user.role,
@@ -467,7 +581,7 @@ export default function ScheduleBoard({
       setEditingSchedule(null);
     } catch (err) {
       console.error('스케줄 저장 오류:', err);
-      alert('일정 저장 중 오류가 발생했습니다.');
+      setFormNotice('일정 저장 중 오류가 발생했습니다.');
     } finally {
       setSaving(false);
     }
@@ -484,7 +598,6 @@ export default function ScheduleBoard({
     }
   };
 
-  // 날짜 셀 클릭 시: 일정이 있으면 일자 브리핑 모달 오픈, 비어 있으면 즉시 해당 날짜로 새 일정 작성 오픈
   const handleDayCellClick = (ymd) => {
     const dayEvents = getEventsForDate(ymd);
     if (dayEvents.length > 0) {
@@ -494,12 +607,20 @@ export default function ScheduleBoard({
     }
   };
 
+  // 사업장 키 배열 (기본 BRANCH_LIST + 기타 존재 시 포함)
+  const branchKeys = useMemo(() => {
+    const extra = Object.keys(membersByBranch).filter(
+      (k) => !BRANCH_LIST.includes(k) && membersByBranch[k].length > 0
+    );
+    return [...BRANCH_LIST, ...extra];
+  }, [membersByBranch]);
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
       {/* 상단 컨트롤 헤더 */}
-      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 space-y-3.5">
+      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-slate-50 border-b border-blue-100 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          {/* 좌측: 연월 네비게이션 */}
+          {/* 좌측: 연월 이동 */}
           <div className="flex items-center gap-2.5">
             <div className="flex items-center bg-white border border-blue-200/90 rounded-xl p-1 shadow-2xs">
               <button
@@ -530,7 +651,7 @@ export default function ScheduleBoard({
             </button>
           </div>
 
-          {/* 우측: 완료 문서 포함 토글 & 일정 등록 버튼 */}
+          {/* 우측: 완료 문서 표시 & 일정 등록 */}
           <div className="flex items-center gap-2">
             <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/90 border border-blue-200/70 text-[11px] font-bold text-slate-600 cursor-pointer select-none">
               <input
@@ -545,7 +666,7 @@ export default function ScheduleBoard({
             <button
               type="button"
               onClick={() => openCreateModal(todayYmd)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1E3B] hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>일정 등록</span>
@@ -553,13 +674,12 @@ export default function ScheduleBoard({
           </div>
         </div>
 
-        {/* 필터 바 & 컬러 범례 */}
+        {/* 필터 탭 & 블루 톤온톤 범례 */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-          {/* 종류별 필터 탭 */}
           <div className="flex flex-wrap bg-blue-950/10 p-1 rounded-xl text-xs font-bold gap-1">
             {[
               { id: 'ALL', label: '전체 보기' },
-              { id: 'CUSTOM', label: '일반 일정' },
+              { id: 'CUSTOM', label: '등록 일정' },
               { id: 'NOTICE', label: '스케줄 공지' },
               { id: 'REQUEST', label: '문서 희망기한' },
             ].map((tab) => (
@@ -578,7 +698,6 @@ export default function ScheduleBoard({
             ))}
           </div>
 
-          {/* MASTER 전용: 사업장 필터 */}
           {isMaster ? (
             <div className="flex flex-wrap items-center gap-1">
               {['ALL', ...BRANCH_LIST].map((b) => (
@@ -598,30 +717,30 @@ export default function ScheduleBoard({
             </div>
           ) : (
             <div className="hidden sm:flex items-center gap-3 text-[11px] font-bold text-slate-600">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-indigo-600" /> 스케줄 공지
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#0B1E3B]" /> 핵심 · 공지
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-blue-600" /> 일반 일정
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#1D4ED8]" /> 일반 업무
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" /> 문서 희망기한
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#DBEAFE] border border-[#93C5FD]" /> 안내 · 희망기한
               </span>
             </div>
           )}
         </div>
       </div>
 
-      {/* 캘린더 요일 헤더 */}
+      {/* 캘린더 요일 헤더 (블루 톤 통일) */}
       <div className="grid grid-cols-7 bg-[#0B1E3B] text-white border-b border-slate-200 select-none">
         {WEEKDAYS.map((w, idx) => (
           <div
             key={w}
             className={`py-2.5 text-center text-xs font-extrabold ${
               idx === 0
-                ? 'text-rose-300'
+                ? 'text-blue-300/90'
                 : idx === 6
-                ? 'text-blue-300'
+                ? 'text-sky-300'
                 : 'text-blue-50'
             }`}
           >
@@ -630,11 +749,11 @@ export default function ScheduleBoard({
         ))}
       </div>
 
-      {/* 주간(Week) 단위 연속 '띠(Multi-day Bar)' 캘린더 바디 */}
+      {/* 주간(Week) 연속 띠 캘린더 바디 */}
       <div className="divide-y divide-slate-200">
         {calendarWeeks.map((week) => (
-          <div key={week.weekKey} className="relative min-h-[112px]">
-            {/* [레이어 1] 7개 일자 배경 셀 (클릭 시 일자 브리핑 / 새 일정 등록) */}
+          <div key={week.weekKey} className="relative min-h-[114px]">
+            {/* 배경 셀 레이어 */}
             <div className="absolute inset-0 grid grid-cols-7 divide-x divide-slate-200/80">
               {week.days.map((day) => (
                 <div
@@ -644,11 +763,10 @@ export default function ScheduleBoard({
                     !day.isCurrentMonth
                       ? 'bg-slate-50/75 hover:bg-slate-100/80'
                       : day.isToday
-                      ? 'bg-blue-50/45 hover:bg-blue-50/80'
+                      ? 'bg-blue-50/50 hover:bg-blue-100/50'
                       : 'bg-white hover:bg-slate-50/90'
                   }`}
                 >
-                  {/* 셀 우측 상단 호버 시 빠른 '+' 추가 버튼 */}
                   <button
                     type="button"
                     title={`${day.ymd} 일정 추가`}
@@ -656,7 +774,7 @@ export default function ScheduleBoard({
                       e.stopPropagation();
                       openCreateModal(day.ymd);
                     }}
-                    className="opacity-0 group-hover:opacity-100 absolute top-1.5 right-1.5 w-5 h-5 rounded-md bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white flex items-center justify-center transition cursor-pointer z-20"
+                    className="opacity-0 group-hover:opacity-100 absolute top-1.5 right-1.5 w-5 h-5 rounded-md bg-blue-50 hover:bg-[#0B1E3B] text-blue-700 hover:text-white flex items-center justify-center transition cursor-pointer z-20"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
@@ -664,22 +782,19 @@ export default function ScheduleBoard({
               ))}
             </div>
 
-            {/* [레이어 2] 상단 일자 숫자 + 연속 가로 '띠(Bar)' 그리드 */}
+            {/* 상단 날짜 숫자 + 가로 연속 막대(띠) 레이어 */}
             <div className="relative z-10 pointer-events-none flex flex-col pb-2">
-              {/* 일자 숫자 행 */}
               <div className="grid grid-cols-7">
                 {week.days.map((day) => (
                   <div key={day.ymd} className="px-2 pt-1.5 pb-1 flex items-center">
                     <span
                       className={`inline-flex items-center justify-center text-xs font-extrabold ${
                         day.isToday
-                          ? 'w-6 h-6 rounded-full bg-blue-600 text-white shadow-2xs'
+                          ? 'w-6 h-6 rounded-full bg-[#1D4ED8] text-white shadow-2xs'
                           : !day.isCurrentMonth
                           ? 'text-slate-300'
-                          : day.dayOfWeek === 0
-                          ? 'text-rose-600'
-                          : day.dayOfWeek === 6
-                          ? 'text-blue-600'
+                          : day.dayOfWeek === 0 || day.dayOfWeek === 6
+                          ? 'text-blue-700/80'
                           : 'text-slate-700'
                       }`}
                     >
@@ -689,7 +804,6 @@ export default function ScheduleBoard({
                 ))}
               </div>
 
-              {/* 연속 막대('띠') 렌더링 그리드 */}
               {week.bars.length > 0 && (
                 <div className="grid grid-cols-7 gap-y-1 mt-0.5">
                   {week.bars.map((bar) => (
@@ -718,7 +832,7 @@ export default function ScheduleBoard({
                       }`}
                     >
                       {bar.continuesPrev && (
-                        <span className="text-[9px] opacity-80 shrink-0">◀</span>
+                        <span className="text-[9px] opacity-75 shrink-0">◀</span>
                       )}
                       {bar.source === 'NOTICE' && (
                         <Megaphone className="w-3 h-3 shrink-0 opacity-90" />
@@ -726,16 +840,18 @@ export default function ScheduleBoard({
                       {bar.source === 'REQUEST' && (
                         <FileText className="w-3 h-3 shrink-0 opacity-90" />
                       )}
+                      {bar.source === 'CUSTOM' && bar.isPrivate && (
+                        <Lock className="w-2.5 h-2.5 shrink-0 opacity-85" />
+                      )}
                       <span className="truncate">{bar.title}</span>
                       {bar.continuesNext && (
-                        <span className="ml-auto text-[9px] opacity-80 shrink-0">▶</span>
+                        <span className="ml-auto text-[9px] opacity-75 shrink-0">▶</span>
                       )}
                     </div>
                   ))}
                 </div>
               )}
 
-              {/* 4줄 초과 시 하단 '+N건 더보기' 표시 */}
               {week.hiddenCountByCol.some((cnt) => cnt > 0) && (
                 <div className="grid grid-cols-7 mt-1">
                   {week.hiddenCountByCol.map((cnt, colIdx) => (
@@ -747,7 +863,7 @@ export default function ScheduleBoard({
                             e.stopPropagation();
                             setSelectedDayYmd(week.days[colIdx].ymd);
                           }}
-                          className="pointer-events-auto w-full text-left px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold text-slate-600 cursor-pointer"
+                          className="pointer-events-auto w-full text-left px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-[10px] font-extrabold text-blue-800 cursor-pointer"
                         >
                           +{cnt}건 더보기
                         </button>
@@ -762,7 +878,7 @@ export default function ScheduleBoard({
       </div>
 
       {/* ===================================================================== */}
-      {/* [모달 1] 특정 날짜 클릭 시 해당 일자 전체 일정 리스트 브리핑 모달     */}
+      {/* [모달 1] 일자별 브리핑 모달                                            */}
       {/* ===================================================================== */}
       {selectedDayYmd && (
         <div
@@ -805,11 +921,7 @@ export default function ScheduleBoard({
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${ev.barClass}`}
                       >
-                        {ev.source === 'NOTICE'
-                          ? '스케줄 공지'
-                          : ev.source === 'REQUEST'
-                          ? '문서 희망일'
-                          : ev.branchLabel}
+                        {ev.branchLabel}
                       </span>
                       <span className="text-[11px] font-bold text-slate-400">
                         {ev.startDate === ev.endDate
@@ -832,7 +944,7 @@ export default function ScheduleBoard({
               <button
                 type="button"
                 onClick={() => openCreateModal(selectedDayYmd)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1E3B] hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>이 날짜로 새 일정 추가</span>
@@ -850,7 +962,7 @@ export default function ScheduleBoard({
       )}
 
       {/* ===================================================================== */}
-      {/* [모달 2] 막대('띠') 클릭 시 유형별 상세 보기 & 연동 메뉴 이동 모달     */}
+      {/* [모달 2] 막대('띠') 상세 보기 모달                                     */}
       {/* ===================================================================== */}
       {activeEvent && (
         <div
@@ -867,9 +979,9 @@ export default function ScheduleBoard({
             <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {activeEvent.source === 'NOTICE' ? (
-                  <Megaphone className="w-4 h-4 text-indigo-300" />
+                  <Megaphone className="w-4 h-4 text-blue-300" />
                 ) : activeEvent.source === 'REQUEST' ? (
-                  <FileText className="w-4 h-4 text-amber-300" />
+                  <FileText className="w-4 h-4 text-sky-300" />
                 ) : (
                   <CalendarDays className="w-4 h-4 text-blue-400" />
                 )}
@@ -896,7 +1008,8 @@ export default function ScheduleBoard({
             <div className="bg-slate-100 p-5 space-y-3.5 text-xs">
               <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-2xs space-y-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${activeEvent.barClass}`}>
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold ${activeEvent.barClass}`}>
+                    {activeEvent.isPrivate && <Lock className="w-2.5 h-2.5" />}
                     {activeEvent.branchLabel}
                   </span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px]">
@@ -911,7 +1024,6 @@ export default function ScheduleBoard({
                   {activeEvent.title}
                 </h3>
 
-                {/* 유형별 상세 내용 */}
                 {activeEvent.source === 'CUSTOM' && (
                   <>
                     {activeEvent.raw.memo ? (
@@ -921,6 +1033,29 @@ export default function ScheduleBoard({
                     ) : (
                       <p className="text-slate-400">등록된 상세 메모가 없습니다.</p>
                     )}
+
+                    {/* 지정 공개된 멤버 목록 표시 */}
+                    {activeEvent.raw.shareScope === 'SELECTED' &&
+                      Array.isArray(activeEvent.raw.sharedMemberSummary) &&
+                      activeEvent.raw.sharedMemberSummary.length > 0 && (
+                        <div className="pt-1 space-y-1">
+                          <span className="text-[11px] font-extrabold text-[#0B1E3B] flex items-center gap-1">
+                            <Users className="w-3 h-3 text-blue-600" />
+                            열람 허용 멤버
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {activeEvent.raw.sharedMemberSummary.map((label, idx) => (
+                              <span
+                                key={idx}
+                                className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-bold text-blue-800"
+                              >
+                                {label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                     <p className="text-[11px] text-slate-400 font-semibold pt-1">
                       등록자: {activeEvent.raw.authorName} ({activeEvent.raw.authorBranch})
                     </p>
@@ -928,7 +1063,7 @@ export default function ScheduleBoard({
                 )}
 
                 {activeEvent.source === 'NOTICE' && (
-                  <p className="text-xs text-slate-700 bg-indigo-50/50 p-3 rounded-lg border border-indigo-100 whitespace-pre-wrap max-h-44 overflow-y-auto custom-scrollbar leading-relaxed">
+                  <p className="text-xs text-slate-700 bg-blue-50/50 p-3 rounded-lg border border-blue-100 whitespace-pre-wrap max-h-44 overflow-y-auto custom-scrollbar leading-relaxed">
                     {activeEvent.raw.content}
                   </p>
                 )}
@@ -951,11 +1086,11 @@ export default function ScheduleBoard({
                           <CheckCircle2 className="w-3.5 h-3.5" /> 발급 완료됨
                         </span>
                       ) : activeEvent.raw.desiredDate < todayYmd ? (
-                        <span className="inline-flex items-center gap-1 font-extrabold text-rose-600">
-                          <AlertTriangle className="w-3.5 h-3.5" /> 기한 지연 (미처리)
+                        <span className="inline-flex items-center gap-1 font-extrabold text-[#0B1E3B]">
+                          <AlertTriangle className="w-3.5 h-3.5 text-blue-600" /> 기한 지연 (미처리)
                         </span>
                       ) : (
-                        <span className="font-extrabold text-amber-700">접수 · 발급 대기중</span>
+                        <span className="font-extrabold text-blue-700">접수 · 발급 대기중</span>
                       )}
                     </p>
                   </div>
@@ -963,7 +1098,6 @@ export default function ScheduleBoard({
               </div>
             </div>
 
-            {/* 하단 액션 바 */}
             <div className="px-5 py-3.5 bg-slate-200/95 border-t border-slate-300/80 flex items-center justify-between">
               {activeEvent.source === 'CUSTOM' && canManageCustom(activeEvent.raw) ? (
                 confirmDelete ? (
@@ -971,7 +1105,7 @@ export default function ScheduleBoard({
                     <button
                       type="button"
                       onClick={handleDeleteSchedule}
-                      className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl bg-[#0B1E3B] hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer"
                     >
                       삭제 확정
                     </button>
@@ -996,7 +1130,7 @@ export default function ScheduleBoard({
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(true)}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-600 text-slate-700 text-xs font-bold cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>삭제</span>
@@ -1010,7 +1144,7 @@ export default function ScheduleBoard({
                     setActiveEvent(null);
                     onNavigate('notices');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1E3A8A] hover:bg-[#0B1E3B] text-white text-xs font-extrabold cursor-pointer"
                 >
                   <span>공지사항 보드로 이동</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -1053,7 +1187,7 @@ export default function ScheduleBoard({
       )}
 
       {/* ===================================================================== */}
-      {/* [모달 3] 스케줄러 직접 일정 등록 / 수정 모달                          */}
+      {/* [모달 3] 스케줄 등록 / 수정 (시네마틱 멤버 공유 셀렉터 + 블루 톤온톤) */}
       {/* ===================================================================== */}
       {isFormOpen && (
         <div
@@ -1062,7 +1196,7 @@ export default function ScheduleBoard({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-[#0B1E3B] w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+            className="bg-[#0B1E3B] w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
           >
             <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between shrink-0">
               <h4 className="text-sm font-extrabold flex items-center gap-2">
@@ -1082,8 +1216,15 @@ export default function ScheduleBoard({
               onSubmit={handleSaveSchedule}
               className="custom-scrollbar bg-slate-100 p-5 space-y-4 overflow-y-auto"
             >
+              {formNotice && (
+                <div className="p-3 rounded-xl bg-[#0B1E3B] text-blue-100 text-xs font-bold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span>{formNotice}</span>
+                </div>
+              )}
+
               <div className="p-4 rounded-xl bg-slate-200/90 space-y-3.5">
-                {/* 일정 제목 */}
+                {/* 1. 일정명 */}
                 <div>
                   <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
                     일정 · 업무명 *
@@ -1099,7 +1240,7 @@ export default function ScheduleBoard({
                   />
                 </div>
 
-                {/* 시작일 ~ 종료일 (포털 CustomDatePicker 연동) */}
+                {/* 2. 시작일 ~ 종료일 */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
@@ -1130,10 +1271,10 @@ export default function ScheduleBoard({
                   </div>
                 </div>
 
-                {/* 띠(막대) 색상 테마 선택 */}
+                {/* 3. 블루 톤온톤 배지 농도 선택 */}
                 <div>
                   <label className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
-                    캘린더 띠 색상 구분
+                    배지 블루 톤 구분 (명도 · 채도 단계)
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {Object.entries(COLOR_THEMES).map(([key, item]) => {
@@ -1143,13 +1284,13 @@ export default function ScheduleBoard({
                           key={key}
                           type="button"
                           onClick={() => setForm({ ...form, color: key })}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
                             selected
                               ? 'bg-white border-blue-600 text-[#0B1E3B] ring-2 ring-blue-600/20 shadow-2xs'
                               : 'bg-white/70 border-slate-300 text-slate-600 hover:bg-white'
                           }`}
                         >
-                          <span className={`w-2.5 h-2.5 rounded-full ${item.dot}`} />
+                          <span className={`w-3 h-3 rounded-full border border-blue-900/15 ${item.dot}`} />
                           <span>{item.label}</span>
                         </button>
                       );
@@ -1157,40 +1298,230 @@ export default function ScheduleBoard({
                   </div>
                 </div>
 
-                {/* MASTER 전용: 공유 범위(전사 또는 특정 사업장) 선택 */}
-                {isMaster && (
-                  <div>
-                    <label className="block text-[11px] font-extrabold text-slate-700 mb-1.5">
-                      일정 공유 대상 사업장
+                {/* 4. 공개 범위 설정 (전체 공개 vs 사업장별 멤버 시네마틱 선택) */}
+                <div className="pt-1 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-extrabold text-slate-700">
+                      공개 대상 설정 (비공유 멤버에게는 일정이 보이지 않습니다)
                     </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {['ALL', ...BRANCH_LIST].map((b) => (
-                        <button
-                          key={b}
-                          type="button"
-                          onClick={() => setForm({ ...form, targetBranch: b })}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${
-                            form.targetBranch === b
-                              ? 'bg-[#0B1E3B] border-[#0B1E3B] text-white'
-                              : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          <Building2 className="w-3 h-3" />
-                          <span>{b === 'ALL' ? '전 사업장 공통' : b}</span>
-                        </button>
-                      ))}
+                    {form.shareScope === 'SELECTED' && (
+                      <span className="text-[11px] font-extrabold text-blue-700">
+                        선택됨 {form.sharedMemberKeys.length}명
+                      </span>
+                    )}
+                  </div>
+
+                  {/* 전체 공개 / 멤버 지정 토글 탭 */}
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-300/70">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormNotice('');
+                        setForm({ ...form, shareScope: 'ALL' });
+                      }}
+                      className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        form.shareScope === 'ALL'
+                          ? 'bg-[#0B1E3B] text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>전사 전체 공개</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormNotice('');
+                        setForm({ ...form, shareScope: 'SELECTED' });
+                        if (!expandedBranch && branchKeys.length > 0) {
+                          setExpandedBranch(branchKeys[0]);
+                        }
+                      }}
+                      className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        form.shareScope === 'SELECTED'
+                          ? 'bg-[#1D4ED8] text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>특정 멤버 지정 공개</span>
+                    </button>
+                  </div>
+
+                  {/* 시네마틱 사업장 -> 멤버 아코디언 패널 */}
+                  <div
+                    className={`grid transition-all duration-300 ease-out ${
+                      form.shareScope === 'SELECTED'
+                        ? 'grid-rows-[1fr] opacity-100'
+                        : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="pt-1 space-y-2">
+                        {branchKeys.map((branchName) => {
+                          const list = membersByBranch[branchName] || [];
+                          const isExpanded = expandedBranch === branchName;
+                          const branchMemberKeys = list.map(getMemberKey).filter(Boolean);
+                          const selectedInBranch = branchMemberKeys.filter((k) =>
+                            form.sharedMemberKeys.includes(k)
+                          ).length;
+                          const isAllBranchSelected =
+                            branchMemberKeys.length > 0 &&
+                            selectedInBranch === branchMemberKeys.length;
+
+                          return (
+                            <div
+                              key={branchName}
+                              className={`rounded-xl border transition-all duration-200 overflow-hidden ${
+                                isExpanded
+                                  ? 'bg-[#0B1E3B] border-[#1E3A8A] shadow-md'
+                                  : 'bg-white border-slate-300 hover:border-blue-400'
+                              }`}
+                            >
+                              {/* 사업장 헤더 바 */}
+                              <div
+                                onClick={() =>
+                                  setExpandedBranch(isExpanded ? null : branchName)
+                                }
+                                className="px-3.5 py-2.5 flex items-center justify-between cursor-pointer select-none"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <Building2
+                                    className={`w-4 h-4 transition-colors ${
+                                      isExpanded ? 'text-sky-400' : 'text-blue-600'
+                                    }`}
+                                  />
+                                  <span
+                                    className={`text-xs font-extrabold ${
+                                      isExpanded ? 'text-white' : 'text-[#0B1E3B]'
+                                    }`}
+                                  >
+                                    {branchName}
+                                  </span>
+                                  <span
+                                    className={`text-[11px] font-bold ${
+                                      isExpanded ? 'text-blue-300/80' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    ({list.length}명)
+                                  </span>
+                                  {selectedInBranch > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-extrabold">
+                                      {selectedInBranch}명 선택
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  {list.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleWholeBranch(branchName);
+                                      }}
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer ${
+                                        isAllBranchSelected
+                                          ? 'bg-sky-400 text-[#0B1E3B]'
+                                          : isExpanded
+                                          ? 'bg-white/10 hover:bg-white/20 text-blue-100'
+                                          : 'bg-slate-100 hover:bg-blue-50 text-slate-600'
+                                      }`}
+                                    >
+                                      {isAllBranchSelected ? '전체 해제' : '사업장 전체'}
+                                    </button>
+                                  )}
+                                  <ChevronDown
+                                    className={`w-4 h-4 transition-transform duration-300 ${
+                                      isExpanded
+                                        ? 'rotate-180 text-sky-300'
+                                        : 'text-slate-400'
+                                    }`}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* 사업장 클릭 시 시네마틱하게 펼쳐지는 멤버 그리드 */}
+                              <div
+                                className={`grid transition-all duration-300 ease-out ${
+                                  isExpanded
+                                    ? 'grid-rows-[1fr] opacity-100'
+                                    : 'grid-rows-[0fr] opacity-0'
+                                }`}
+                              >
+                                <div className="overflow-hidden">
+                                  <div className="px-3.5 pb-3 pt-1 border-t border-white/10">
+                                    {list.length === 0 ? (
+                                      <p className="text-[11px] text-blue-200/60 py-2 text-center">
+                                        이 사업장에 등록된 승인 회원이 없습니다.
+                                      </p>
+                                    ) : (
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1.5">
+                                        {list.map((m) => {
+                                          const mKey = getMemberKey(m);
+                                          const isChecked =
+                                            form.sharedMemberKeys.includes(mKey);
+                                          return (
+                                            <button
+                                              key={mKey}
+                                              type="button"
+                                              onClick={() => toggleSingleMember(mKey)}
+                                              className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-all duration-150 cursor-pointer ${
+                                                isChecked
+                                                  ? 'bg-blue-600 border-sky-400 text-white shadow-sm'
+                                                  : 'bg-[#071429]/80 border-blue-900/60 text-blue-100/80 hover:bg-white/10 hover:text-white'
+                                              }`}
+                                            >
+                                              <div className="min-w-0">
+                                                <p className="text-xs font-extrabold truncate">
+                                                  {m.name}
+                                                </p>
+                                                <p
+                                                  className={`text-[10px] truncate ${
+                                                    isChecked
+                                                      ? 'text-blue-100'
+                                                      : 'text-blue-300/60'
+                                                  }`}
+                                                >
+                                                  {m.position || m.department || m.empNo || '일반 멤버'}
+                                                </p>
+                                              </div>
+                                              <span
+                                                className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 border transition ${
+                                                  isChecked
+                                                    ? 'bg-white border-white text-blue-700'
+                                                    : 'border-blue-400/40 bg-transparent'
+                                                }`}
+                                              >
+                                                {isChecked && (
+                                                  <Check className="w-3 h-3 stroke-[3]" />
+                                                )}
+                                              </span>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
-                )}
+                </div>
 
-                {/* 상세 메모 */}
+                {/* 5. 상세 메모 */}
                 <div>
                   <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
                     상세 메모 (선택)
                   </label>
                   <textarea
-                    rows={3}
-                    placeholder="일정 관련 참고사항이나 담당 업무 메모를 입력해 주세요."
+                    rows={2}
+                    placeholder="일정 관련 참고사항이나 업무 메모를 입력해 주세요."
                     value={form.memo}
                     onChange={(e) => setForm({ ...form, memo: e.target.value })}
                     className="custom-scrollbar w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:border-blue-600 resize-none"
@@ -1209,7 +1540,7 @@ export default function ScheduleBoard({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-[#0B1E3B] hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   {saving ? '저장 중...' : editingSchedule ? '수정 완료' : '일정 등록하기'}
                 </button>
