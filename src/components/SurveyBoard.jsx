@@ -551,7 +551,6 @@ export default function SurveyBoard({ user, surveys = [] }) {
                   </tbody>
                 </table>
               </div>
-              </div>
             )}
           </div>
         </div>
