@@ -258,9 +258,13 @@ export default function App() {
         </header>
 
         {/* 본문(독립 스크롤) + 우측 AI 비서(완전 고정) 그리드 */}
-        <main className="custom-scrollbar flex-1 min-h-0 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 xl:grid-cols-12 gap-6 overflow-y-auto xl:overflow-hidden">
-          {/* 선택된 사이드바 메뉴에 따른 화면 전환 (좌측 8칸 · 전용 커스텀 스크롤) */}
-          <section className="custom-scrollbar xl:col-span-8 xl:h-full xl:overflow-y-auto xl:pr-2 pb-6">
+        <div className="relative flex-1 min-h-0 overflow-hidden flex flex-col">
+          {/* 스크롤 상단 칼잘림 방지용 부드러운 그라데이션 페이드 레이어 */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-[#F4F7FB] via-[#F4F7FB]/85 to-transparent z-10" />
+
+          <main className="custom-scrollbar flex-1 min-h-0 max-w-7xl w-full mx-auto px-6 grid grid-cols-1 xl:grid-cols-12 gap-6 overflow-y-auto xl:overflow-hidden">
+            {/* 선택된 사이드바 메뉴에 따른 화면 전환 (좌측 8칸 · 전용 커스텀 스크롤) */}
+            <section className="custom-scrollbar xl:col-span-8 xl:h-full xl:overflow-y-auto xl:pr-2 pt-6 pb-8">
           {activeMenu === 'dashboard' && (
               <DashboardHome
                 user={user}
@@ -324,24 +328,25 @@ export default function App() {
             )}
           </section>
 
-          {/* 우측 고정형 AI 업무 비서 패널 (4칸 · 흔들림 없이 완전 고정) */}
-          <aside className="xl:col-span-4 xl:h-full xl:overflow-hidden">
-            <RamosAiPanel
-              user={user}
-              scopedRequests={scopedRequests}
-              notices={notices}
-              scopedAttendance={scopedAttendance}
-              pendingUserCount={pendingUserCount}
-              onNavigate={setActiveMenu}
-              onOpenRequestModal={(prefillData) =>
-                setExternalFormModal({
-                  isOpen: true,
-                  prefill: prefillData,
-                })
-              }
-            />
-          </aside>
-        </main>
+            {/* 우측 고정형 AI 업무 비서 패널 (4칸 · 메신저 버튼 여유 공간 확보) */}
+            <aside className="xl:col-span-4 pt-6 pb-20 xl:pb-0 xl:h-full xl:overflow-hidden">
+              <RamosAiPanel
+                user={user}
+                scopedRequests={scopedRequests}
+                notices={notices}
+                scopedAttendance={scopedAttendance}
+                pendingUserCount={pendingUserCount}
+                onNavigate={setActiveMenu}
+                onOpenRequestModal={(prefillData) =>
+                  setExternalFormModal({
+                    isOpen: true,
+                    prefill: prefillData,
+                  })
+                }
+              />
+            </aside>
+          </main>
+        </div>
       </div>
 
       {/* 우측 하단 실시간 플로팅 메신저 (MASTER ↔ MEMBER 1:1 및 단체 초대) */}
