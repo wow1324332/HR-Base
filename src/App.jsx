@@ -321,6 +321,7 @@ export default function App() {
                 schedules={schedules}
                 notices={notices}
                 scopedRequests={scopedRequests}
+                memberUsers={memberUsers}
                 onNavigate={setActiveMenu}
               />
             )}
