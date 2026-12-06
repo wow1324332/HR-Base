@@ -106,6 +106,7 @@ export default function RequestBoard({
   // 사업장 필터 및 대상자 검색 상태
   const [branchFilter, setBranchFilter] = useState('ALL');
   const [searchKeyword, setSearchKeyword] = useState('');
+  const [confirmModal, setConfirmModal] = useState(null); // { type: 'DISCARD' | 'RESTORE' | 'DELETE', target: req }
 
   // 외부(AI 봇 등)에서 모달 오픈 요청 시 폼 동기화
   React.useEffect(() => {
@@ -346,44 +347,15 @@ export default function RequestBoard({
     }
   };
 
-  // [MASTER] 발급 내역 보안 폐기 처리 (지사 계정 열람 및 다운로드 영구 차단)
-  const handleDiscard = async (req) => {
-    if (
-      !window.confirm(
-        `[${req.targetName} - ${req.docType}] 발급 건을 보안 폐기 처리하시겠습니까?\n\n폐기 시 사업장(MEMBER) 계정에서는 목록에만 회색으로 남고 상세 정보 열람 및 파일 다운로드가 즉시 차단됩니다.`
-      )
-    ) {
-      return;
-    }
-
-    try {
-      await updateDoc(doc(db, 'hr_requests', req.id), {
-        isDiscarded: true,
-        discardedAtClient: Date.now(),
-        discardedBy: user.name,
-      });
-      if (detailReq?.id === req.id) {
-        setDetailReq((prev) => (prev ? { ...prev, isDiscarded: true } : null));
-      }
-    } catch (err) {
-      console.error(err);
-      alert('폐기 처리 중 오류가 발생했습니다.');
-    }
+  // [MASTER] 발급 내역 보안 폐기 / 복구 모달 오픈
+  const handleDiscard = (req) => {
+    if (!isMaster || !req) return;
+    setConfirmModal({ type: 'DISCARD', target: req });
   };
 
-  // [MASTER] 실수로 폐기한 건 열람 권한 복구 (선택 보조 기능)
-  const handleRestoreDiscard = async (req) => {
-    if (!window.confirm(`${req.targetName}님의 발급 건 열람 제한(폐기)을 해제하시겠습니까?`)) return;
-    try {
-      await updateDoc(doc(db, 'hr_requests', req.id), {
-        isDiscarded: false,
-      });
-      if (detailReq?.id === req.id) {
-        setDetailReq((prev) => (prev ? { ...prev, isDiscarded: false } : null));
-      }
-    } catch (err) {
-      console.error(err);
-    }
+  const handleRestoreDiscard = (req) => {
+    if (!isMaster || !req) return;
+    setConfirmModal({ type: 'RESTORE', target: req });
   };
 
   // [MASTER] 반려 처리 (브라우저 기본 prompt 제거 · 인라인 사유 입력 방식)
@@ -413,11 +385,44 @@ export default function RequestBoard({
     }
   };
 
-  // 내역 삭제
-  const handleDelete = async (id) => {
-    if (!window.confirm('이 신청 내역을 삭제하시겠습니까?')) return;
+  // 내역 삭제 모달 오픈 및 통합 확인 실행
+  const handleDelete = (reqOrId) => {
+    const target =
+      typeof reqOrId === 'object'
+        ? reqOrId
+        : requests.find((r) => r.id === reqOrId);
+    if (!target) return;
+    setConfirmModal({ type: 'DELETE', target });
+  };
+
+  const executeConfirmAction = async () => {
+    if (!confirmModal?.target) return;
+    const { type, target } = confirmModal;
+
     try {
-      await deleteDoc(doc(db, 'hr_requests', id));
+      if (type === 'DISCARD') {
+        await updateDoc(doc(db, 'hr_requests', target.id), {
+          isDiscarded: true,
+          discardedAtClient: Date.now(),
+          discardedBy: user.name,
+        });
+        if (detailReq?.id === target.id) {
+          setDetailReq((prev) => (prev ? { ...prev, isDiscarded: true } : null));
+        }
+      } else if (type === 'RESTORE') {
+        await updateDoc(doc(db, 'hr_requests', target.id), {
+          isDiscarded: false,
+        });
+        if (detailReq?.id === target.id) {
+          setDetailReq((prev) => (prev ? { ...prev, isDiscarded: false } : null));
+        }
+      } else if (type === 'DELETE') {
+        await deleteDoc(doc(db, 'hr_requests', target.id));
+        if (detailReq?.id === target.id) {
+          setDetailReq(null);
+        }
+      }
+      setConfirmModal(null);
     } catch (err) {
       console.error(err);
     }
@@ -496,19 +501,24 @@ export default function RequestBoard({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-     {/* 보드 상단 헤더 & 검색/신청 버튼 */}
-      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 space-y-3.5">
+    <div className="bg-[#DCE5F2] rounded-2xl border border-slate-300 shadow-[0_10px_28px_-8px_rgba(11,30,59,0.18)] overflow-hidden">
+      {/* 상단 다크 네이비 컨트롤 헤더 */}
+      <div className="p-5 bg-gradient-to-r from-[#0B1E3B] via-[#102A52] to-[#17376E] text-white border-b border-blue-950 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
-              {isHistoryMode
-                ? '발급 완료 문서 내역'
-                : isMaster
-                ? '문서 접수 및 발급 처리'
-                : `${user.branch} 문서 신청 및 진행 현황`}
-            </h3>
-            <p className="text-xs text-slate-600 mt-0.5">
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-extrabold text-white tracking-tight">
+                {isHistoryMode
+                  ? '발급 완료 문서 내역'
+                  : isMaster
+                  ? '문서 접수 및 발급 처리'
+                  : `${user.branch} 문서 신청 및 진행 현황`}
+              </h3>
+              <span className="px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-extrabold text-sky-300">
+                총 {visibleRequests.length}건
+              </span>
+            </div>
+            <p className="text-xs text-blue-200/80 mt-0.5">
               {isHistoryMode
                 ? '발급이 완료된 인사 문서 이력을 조회하고 첨부 파일을 다운로드합니다.'
                 : isMaster
@@ -519,15 +529,15 @@ export default function RequestBoard({
 
           <div className="flex items-center gap-2">
             {/* 검색창 */}
-            <div className="relative w-full sm:w-48">
+            <div className="relative w-full sm:w-52">
               <input
                 type="text"
                 value={searchKeyword}
                 onChange={(e) => setSearchKeyword(e.target.value)}
                 placeholder="대상자명 · 문서종류 검색"
-                className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-blue-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full pl-8 pr-3 py-2 text-xs bg-white text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal border border-white/20 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-sky-400"
               />
-              <Search className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-blue-600 absolute left-2.5 top-2.5" />
             </div>
 
             {/* MEMBER 전용: 접수 화면에서만 새 문서 신청 버튼 노출 */}
@@ -541,7 +551,7 @@ export default function RequestBoard({
                   setModalStep('SELECT');
                   setLocalModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
               >
                 <FilePlus2 className="w-4 h-4" />
                 <span>문서 신청</span>
@@ -550,9 +560,9 @@ export default function RequestBoard({
           </div>
         </div>
 
-        {/* MASTER 전용: 사업장별 필터 탭 */}
+        {/* MASTER 전용: 사업장별 필터 탭 (스케줄러 필터와 동일 톤) */}
         {isMaster && (
-          <div className="flex flex-wrap bg-blue-950/10 p-1 rounded-xl text-xs font-bold w-fit gap-1">
+          <div className="flex flex-wrap bg-[#071429]/80 border border-white/10 p-1 rounded-xl text-xs font-bold w-fit gap-1">
             {['ALL', ...BRANCH_LIST].map((b) => (
               <button
                 key={b}
@@ -560,8 +570,8 @@ export default function RequestBoard({
                 onClick={() => setBranchFilter(b)}
                 className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                   branchFilter === b
-                    ? 'bg-white text-[#0B1E3B] shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-[#0B1E3B] shadow-xs font-extrabold'
+                    : 'text-blue-200/80 hover:text-white'
                 }`}
               >
                 {b === 'ALL' ? '전체 사업장' : b}
@@ -571,9 +581,10 @@ export default function RequestBoard({
         )}
       </div>
 
-      {/* MASTER 기본 대시보드 전용: 미처리 지연 건 & 오늘 해야 할 일 브리핑 */}
-      {isMaster && !isHistoryMode && (overdueTasks.length > 0 || todayTasks.length > 0) && (
-        <div className="px-5 pt-5 space-y-3">
+      {/* 베젤 내부 영역 (상단 기한 브리핑 + 문서 목록 카드) */}
+      <div className="p-3 sm:p-4 space-y-3.5">
+        {/* MASTER 접수 화면 전용: 미처리 지연 건 & 오늘 마감 건 브리핑 (블루·네이비 톤온톤) */}
+        {isMaster && !isHistoryMode && (overdueTasks.length > 0 || todayTasks.length > 0) && (
           <div
             className={`grid grid-cols-1 ${
               overdueTasks.length > 0 && todayTasks.length > 0 ? 'lg:grid-cols-2' : ''
@@ -581,22 +592,22 @@ export default function RequestBoard({
           >
             {/* 1. 기한이 지난 미처리 요청 */}
             {overdueTasks.length > 0 && (
-              <div className="p-4 rounded-2xl bg-rose-50/90 border border-rose-200 space-y-2.5">
+              <div className="p-4 rounded-xl bg-white border border-slate-400/90 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-[#0B1E3B] text-sky-300 flex items-center justify-center shrink-0">
                       <AlertTriangle className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-extrabold text-rose-950">
-                        아직 처리하지 않은 일들이 있어요
+                      <h4 className="text-xs font-extrabold text-[#0B1E3B]">
+                        희망 기한이 지난 미처리 요청
                       </h4>
-                      <p className="text-[11px] text-rose-700 font-semibold">
-                        희망 처리 기한이 지난 문서 요청 {overdueTasks.length}건
+                      <p className="text-[11px] text-slate-500 font-semibold">
+                        우선 확인이 필요한 지연 문서 {overdueTasks.length}건
                       </p>
                     </div>
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-extrabold">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#071429] text-sky-200 ring-1 ring-blue-400/40 text-[11px] font-extrabold">
                     지연 {overdueTasks.length}건
                   </span>
                 </div>
@@ -613,20 +624,20 @@ export default function RequestBoard({
                           setRejectReason('');
                           setDetailReq(item);
                         }}
-                        className="px-3 py-2 rounded-xl bg-white hover:bg-rose-100/60 border border-rose-200/80 flex items-center justify-between gap-2 cursor-pointer transition shadow-2xs"
+                        className="px-3 py-2 rounded-lg bg-slate-100/90 hover:bg-blue-50 border border-slate-300/80 flex items-center justify-between gap-2 cursor-pointer transition"
                       >
                         <div className="flex items-center gap-2 min-w-0 text-xs">
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[#0B1E3B] text-[10px] font-extrabold shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-300 text-[#0B1E3B] text-[10px] font-extrabold shrink-0">
                             {item.branch}
                           </span>
-                          <strong className="font-extrabold text-slate-900 truncate">
+                          <strong className="font-extrabold text-[#0B1E3B] truncate">
                             {item.targetName}
                           </strong>
                           <span className="text-slate-500 text-[11px] truncate">
                             · {item.docType}
                           </span>
                         </div>
-                        <span className="text-[11px] font-extrabold text-rose-600 shrink-0">
+                        <span className="text-[11px] font-extrabold text-[#0B1E3B] shrink-0">
                           {dInfo?.shortDate} 희망 ({dInfo?.label})
                         </span>
                       </div>
@@ -636,24 +647,24 @@ export default function RequestBoard({
               </div>
             )}
 
-            {/* 2. 오늘까지 희망 처리일인 요청 (오늘 해야 할 일) */}
+            {/* 2. 오늘까지 희망 처리일인 요청 */}
             {todayTasks.length > 0 && (
-              <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 space-y-2.5">
+              <div className="p-4 rounded-xl bg-white border border-blue-400/70 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-[#2563EB] text-white flex items-center justify-center shrink-0">
                       <CalendarClock className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-extrabold text-slate-900">
-                        오늘까지 처리해야 할 일
+                      <h4 className="text-xs font-extrabold text-[#0B1E3B]">
+                        오늘 마감 예정인 문서 요청
                       </h4>
-                      <p className="text-[11px] text-amber-800 font-semibold">
-                        오늘({todayYmd.slice(5).replace('-', '.')}) 희망 마감 문서 요청 {todayTasks.length}건
+                      <p className="text-[11px] text-blue-700 font-semibold">
+                        오늘({todayYmd.slice(5).replace('-', '.')}) 희망 마감 문서 {todayTasks.length}건
                       </p>
                     </div>
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-extrabold">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#2563EB] text-white text-[11px] font-extrabold">
                     오늘 {todayTasks.length}건
                   </span>
                 </div>
@@ -668,20 +679,20 @@ export default function RequestBoard({
                         setRejectReason('');
                         setDetailReq(item);
                       }}
-                      className="px-3 py-2 rounded-xl bg-white hover:bg-amber-100/50 border border-amber-200/80 flex items-center justify-between gap-2 cursor-pointer transition shadow-2xs"
+                      className="px-3 py-2 rounded-lg bg-blue-50/70 hover:bg-blue-100/70 border border-blue-200 flex items-center justify-between gap-2 cursor-pointer transition"
                     >
                       <div className="flex items-center gap-2 min-w-0 text-xs">
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[#0B1E3B] text-[10px] font-extrabold shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-white border border-blue-200 text-[#0B1E3B] text-[10px] font-extrabold shrink-0">
                           {item.branch}
                         </span>
-                        <strong className="font-extrabold text-slate-900 truncate">
+                        <strong className="font-extrabold text-[#0B1E3B] truncate">
                           {item.targetName}
                         </strong>
-                        <span className="text-slate-500 text-[11px] truncate">
+                        <span className="text-slate-600 text-[11px] truncate">
                           · {item.docType}
                         </span>
                       </div>
-                      <span className="text-[11px] font-extrabold text-amber-700 shrink-0">
+                      <span className="text-[11px] font-extrabold text-blue-700 shrink-0">
                         오늘 마감
                       </span>
                     </div>
@@ -690,128 +701,136 @@ export default function RequestBoard({
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* 리스트 본문 */}
-      <div className="p-5 space-y-3 min-h-[360px]">
-        {visibleRequests.length === 0 ? (
-          <div className="py-20 text-center px-4">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
-              <FileText className="w-6 h-6" />
-            </div>
-            <p className="text-sm font-bold text-slate-700">
-              {isHistoryMode
-                ? '발급 완료된 문서 내역이 없습니다.'
-                : '현재 대기 중인 문서 접수 내역이 없습니다.'}
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              {isHistoryMode
-                ? '문서 발급 처리가 완료되면 이곳에 이력과 파일이 자동으로 보관됩니다.'
-                : isMaster
-                ? '사업장에서 새 문서를 신청하면 실시간으로 이곳에 접수됩니다.'
-                : '우측 상단 [문서 신청] 버튼을 눌러 본사에 문서를 요청해 보세요.'}
-            </p>
+        {/* 문서 목록 카드 */}
+        <div className="bg-white rounded-xl border border-slate-400/80 shadow-sm overflow-hidden">
+          {/* 목록 서브 헤더 바 */}
+          <div className="px-4 py-2.5 bg-[#132C52] text-white border-b border-slate-400/80 flex items-center justify-between text-xs font-extrabold select-none">
+            <span>진행 상태 · 신청 문서 정보</span>
+            <span className="hidden sm:inline text-blue-200">열람 · 관리</span>
           </div>
-        ) : (
-        visibleRequests.map((req) => {
-            const isEmploymentCert = req.docType === DOC_CATEGORIES[0];
-            const isDiscarded = Boolean(req.isDiscarded);
-            const isLockedForMember = !isMaster && isDiscarded;
 
-            return (
-              <div
-                key={req.id}
-                onClick={() => {
-                  if (isLockedForMember) return; // 지사 계정은 클릭 원천 차단
-                  setRevealedRrnId(null);
-                  setIsRejectMode(false);
-                  setRejectReason('');
-                  setDetailReq(req); 
-                }}
-                className={`p-4 rounded-xl transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  isLockedForMember
-                    ? 'bg-slate-200/50 opacity-60 cursor-not-allowed select-none'
-                    : isDiscarded
-                    ? 'bg-slate-200/60 hover:bg-slate-300/60 cursor-pointer group'
-                    : 'bg-slate-200/75 hover:bg-slate-300/70 cursor-pointer group'
-                }`}
-              >
-                {/* 좌측 최소한의 식별 정보 */}
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  {isDiscarded ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-slate-300 text-slate-600 border border-slate-400/50">
-                      <Ban className="w-3 h-3" /> 보안 폐기됨
-                    </span>
-                  ) : (
-                    <>
-                      {req.status === 'PENDING' && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
-                          <Clock className="w-3 h-3" /> 접수·대기중
-                        </span>
-                      )}
-                      {req.status === 'COMPLETED' && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                          <CheckCircle2 className="w-3 h-3" /> 발급·처리완료
-                        </span>
-                      )}
-                      {req.status === 'REJECTED' && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
-                          <XCircle className="w-3 h-3" /> 반려됨
-                        </span>
-                      )}
-                    </>
-                  )}
+          {/* 리스트 본문 (슬레이트 바탕 + 항목 하단 경계선으로 빈 공간 구분) */}
+          <div className="bg-slate-100/90 min-h-[360px]">
+            {visibleRequests.length === 0 ? (
+              <div className="py-20 text-center px-4">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200/80 text-blue-500 flex items-center justify-center mx-auto mb-3">
+                  <FileText className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-[#0B1E3B]">
+                  {isHistoryMode
+                    ? '발급 완료된 문서 내역이 없습니다.'
+                    : '현재 대기 중인 문서 접수 내역이 없습니다.'}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  {isHistoryMode
+                    ? '문서 발급 처리가 완료되면 이곳에 이력과 파일이 자동으로 보관됩니다.'
+                    : isMaster
+                    ? '사업장에서 새 문서를 신청하면 실시간으로 이곳에 접수됩니다.'
+                    : '우측 상단 [문서 신청] 버튼을 눌러 본사에 문서를 요청해 보세요.'}
+                </p>
+              </div>
+            ) : (
+              visibleRequests.map((req) => {
+                const isEmploymentCert = req.docType === DOC_CATEGORIES[0];
+                const isDiscarded = Boolean(req.isDiscarded);
+                const isLockedForMember = !isMaster && isDiscarded;
+                const dInfo = !isLockedForMember
+                  ? getDesiredDateInfo(req.desiredDate, req.status)
+                  : null;
 
-                  <span
-                    className={`inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-md ${
+                return (
+                  <div
+                    key={req.id}
+                    onClick={() => {
+                      if (isLockedForMember) return;
+                      setRevealedRrnId(null);
+                      setIsRejectMode(false);
+                      setRejectReason('');
+                      setDetailReq(req);
+                    }}
+                    className={`px-4 py-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-300/90 ${
                       isLockedForMember
-                        ? 'bg-slate-300/70 text-slate-500'
-                        : 'bg-white text-[#0B1E3B]'
+                        ? 'bg-slate-200/70 opacity-65 cursor-not-allowed select-none'
+                        : isDiscarded
+                        ? 'bg-slate-200/60 hover:bg-slate-200 cursor-pointer group'
+                        : req.status === 'PENDING'
+                        ? 'bg-white hover:bg-blue-50/50 cursor-pointer group'
+                        : 'bg-slate-50/90 hover:bg-blue-50/40 cursor-pointer group'
                     }`}
                   >
-                    <Building2
-                      className={`w-3 h-3 ${
-                        isLockedForMember ? 'text-slate-400' : 'text-blue-600'
-                      }`}
-                    />
-                    {req.branch}
-                  </span>
+                    {/* 좌측 식별 정보 및 블루 톤온톤 배지 */}
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      {isDiscarded ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-slate-300 text-slate-600 border border-slate-400/50 shrink-0">
+                          <Ban className="w-3 h-3" /> 보안 폐기됨
+                        </span>
+                      ) : (
+                        <>
+                          {req.status === 'PENDING' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#2563EB] text-white shadow-2xs shrink-0">
+                              <Clock className="w-3 h-3 text-sky-200" /> 접수·대기중
+                            </span>
+                          )}
+                          {req.status === 'COMPLETED' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#DBEAFE] text-[#1E3A8A] border border-[#93C5FD] shrink-0">
+                              <CheckCircle2 className="w-3 h-3" /> 발급완료
+                            </span>
+                          )}
+                          {req.status === 'REJECTED' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#071429] text-sky-200 ring-1 ring-blue-400/40 shrink-0">
+                              <XCircle className="w-3 h-3 text-sky-300" /> 반려됨
+                            </span>
+                          )}
+                        </>
+                      )}
 
-                  <span
-                    className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md ${
-                      isLockedForMember
-                        ? 'bg-slate-400 text-white'
-                        : isEmploymentCert
-                        ? 'bg-[#0B1E3B] text-white'
-                        : 'bg-indigo-600 text-white'
-                    }`}
-                  >
-                    {req.docType}
-                  </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-0.5 rounded-md border shrink-0 ${
+                          isLockedForMember
+                            ? 'bg-slate-200 border-slate-300 text-slate-500'
+                            : 'bg-slate-100 border-slate-300 text-[#0B1E3B]'
+                        }`}
+                      >
+                        <Building2
+                          className={`w-3 h-3 ${
+                            isLockedForMember ? 'text-slate-400' : 'text-blue-600'
+                          }`}
+                        />
+                        {req.branch}
+                      </span>
 
-                  <span
-                    className={`text-sm font-extrabold transition ${
-                      isLockedForMember
-                        ? 'text-slate-500 line-through decoration-slate-400'
-                        : 'text-slate-900 group-hover:text-blue-800'
-                    }`}
-                  >
-                    {req.targetName}
-                  </span>
+                      <span
+                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md shrink-0 ${
+                          isLockedForMember
+                            ? 'bg-slate-400 text-white'
+                            : isEmploymentCert
+                            ? 'bg-[#0B1E3B] text-white'
+                            : 'bg-[#1E40AF] text-white'
+                        }`}
+                      >
+                        {req.docType}
+                      </span>
 
-                  {!isLockedForMember &&
-                    (() => {
-                      const dInfo = getDesiredDateInfo(req.desiredDate, req.status);
-                      if (!dInfo) return null;
-                      return (
+                      <span
+                        className={`text-sm font-extrabold transition truncate ${
+                          isLockedForMember
+                            ? 'text-slate-500 line-through decoration-slate-400'
+                            : 'text-[#0B1E3B] group-hover:text-blue-700'
+                        }`}
+                      >
+                        {req.targetName}
+                      </span>
+
+                      {dInfo && (
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold shrink-0 ${
                             dInfo.tone === 'overdue'
-                              ? 'bg-rose-600 text-white'
+                              ? 'bg-[#071429] text-sky-200 ring-1 ring-blue-400/50'
                               : dInfo.tone === 'today'
-                              ? 'bg-amber-500 text-white'
-                              : 'bg-blue-100 text-blue-800'
+                              ? 'bg-[#1D4ED8] text-white'
+                              : 'bg-[#DBEAFE] text-[#0B1E3B] border border-[#93C5FD]'
                           }`}
                         >
                           <CalendarClock className="w-3 h-3" />
@@ -819,78 +838,79 @@ export default function RequestBoard({
                             {dInfo.shortDate} 희망 · {dInfo.label}
                           </span>
                         </span>
-                      );
-                    })()}
-
-                  <span className="text-[11px] text-slate-500 ml-1">
-                    · {formatDate(req.createdAtClient)} 접수
-                  </span>
-                </div>
-
-                {/* 우측 버튼 영역 */}
-                <div
-                  className="flex items-center gap-2 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {isLockedForMember ? (
-                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-300/80 text-slate-500 text-xs font-bold cursor-not-allowed">
-                      <Ban className="w-3.5 h-3.5" />
-                      열람 불가 (폐기됨)
-                    </span>
-                  ) : (
-                    <>
-                       {!isMaster && req.status === 'REJECTED' ? (
-                        <button
-                          type="button"
-                          onClick={() => openResubmitModal(req)}
-                          className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
-                        >
-                          보완 재신청
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRevealedRrnId(null);
-                            setIsRejectMode(false);
-                            setRejectReason('');
-                            setDetailReq(req);
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-2xs transition cursor-pointer"
-                        >
-                          상세 열람
-                        </button>
                       )}
 
-                      {/* MASTER 전용: 발급 내역 화면에서 [폐기] 버튼 노출 */}
-                      {isMaster && isHistoryMode && !isDiscarded && (
-                        <button
-                          type="button"
-                          onClick={() => handleDiscard(req)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
-                        >
+                      <span className="text-[11px] text-slate-500 font-semibold ml-0.5 shrink-0">
+                        · {formatDate(req.createdAtClient)} 접수
+                      </span>
+                    </div>
+
+                    {/* 우측 액션 버튼 영역 */}
+                    <div
+                      className="flex items-center gap-1.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {isLockedForMember ? (
+                        <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-300/80 text-slate-500 text-xs font-bold cursor-not-allowed">
                           <Ban className="w-3.5 h-3.5" />
-                          <span>폐기</span>
-                        </button>
-                      )}
+                          열람 불가 (폐기됨)
+                        </span>
+                      ) : (
+                        <>
+                          {!isMaster && req.status === 'REJECTED' ? (
+                            <button
+                              type="button"
+                              onClick={() => openResubmitModal(req)}
+                              className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                            >
+                              보완 재신청
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevealedRrnId(null);
+                                setIsRejectMode(false);
+                                setRejectReason('');
+                                setDetailReq(req);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#0B1E3B] border border-slate-300 hover:border-[#0B1E3B] text-[#0B1E3B] hover:text-white text-xs font-extrabold transition cursor-pointer"
+                            >
+                              상세 열람
+                            </button>
+                          )}
 
-                      {(isMaster || req.status === 'PENDING' || req.status === 'REJECTED') && (
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(req.id)}
-                          title="내역 완전 삭제"
-                          className="p-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                          {/* MASTER 전용: 발급 내역 화면에서 [폐기] 버튼 노출 */}
+                          {isMaster && isHistoryMode && !isDiscarded && (
+                            <button
+                              type="button"
+                              onClick={() => handleDiscard(req)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B1E3B] hover:bg-[#1E3A8A] text-sky-200 text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>폐기</span>
+                            </button>
+                          )}
+
+                          {(isMaster || req.status === 'PENDING' || req.status === 'REJECTED') && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(req)}
+                              title="내역 완전 삭제"
+                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-[#1E3A8A] border border-slate-300 hover:border-[#1E3A8A] text-slate-600 hover:text-white transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </>
                       )}
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
       </div>
       {/* [모달 1] MEMBER 인사 서류 선택 및 맞춤 신청 모달 */}
       {isModalOpen && (
@@ -1466,7 +1486,7 @@ export default function RequestBoard({
                     className={`px-2.5 py-1 rounded-lg text-white font-extrabold ${
                       detailReq.docType === DOC_CATEGORIES[0]
                         ? 'bg-[#0B1E3B]'
-                        : 'bg-indigo-700'
+                        : 'bg-[#1E40AF]'
                     }`}
                   >
                     {detailReq.docType}
@@ -1477,11 +1497,11 @@ export default function RequestBoard({
                 </span>
               </div>
 
-              {/* 희망 처리 기한 표시 */}
+              {/* 희망 처리 기한 표시 (블루 톤온톤) */}
               {detailReq.desiredDate && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+                <div className="p-3.5 rounded-xl bg-[#DBEAFE]/70 border border-[#93C5FD] flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0B1E3B]">
-                    <CalendarClock className="w-4 h-4 text-amber-600" />
+                    <CalendarClock className="w-4 h-4 text-[#1D4ED8]" />
                     희망 처리 기한 : {detailReq.desiredDate} 까지
                   </span>
                   {(() => {
@@ -1489,12 +1509,12 @@ export default function RequestBoard({
                     if (!dInfo) return null;
                     return (
                       <span
-                        className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                        className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold ${
                           dInfo.tone === 'overdue'
-                            ? 'bg-rose-600 text-white'
+                            ? 'bg-[#071429] text-sky-200 ring-1 ring-blue-400/50'
                             : dInfo.tone === 'today'
-                            ? 'bg-amber-500 text-white'
-                            : 'bg-blue-600 text-white'
+                            ? 'bg-[#1D4ED8] text-white'
+                            : 'bg-[#2563EB] text-white'
                         }`}
                       >
                         {dInfo.label}
@@ -1829,7 +1849,7 @@ export default function RequestBoard({
                     <button
                       type="button"
                       onClick={() => handleDiscard(detailReq)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#1E3A8A] text-sky-200 text-xs font-extrabold shadow-sm transition cursor-pointer"
                     >
                       <Ban className="w-3.5 h-3.5" />
                       <span>보안 폐기 (지사 열람 차단)</span>
@@ -1840,7 +1860,7 @@ export default function RequestBoard({
                 <button
                   type="button"
                   onClick={() => openResubmitModal(detailReq)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
                 >
                   <FilePlus2 className="w-3.5 h-3.5" />
                   <span>내용 수정 · 재신청하기</span>
@@ -1861,6 +1881,84 @@ export default function RequestBoard({
               >
                 닫기
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* [모달 4] 시스템 팝업 대체용 커스텀 확인 모달 (폐기 · 복구 · 삭제 통합) */}
+      {confirmModal && (
+        <div
+          onClick={() => setConfirmModal(null)}
+          className="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#0B1E3B] w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden border border-white/10"
+          >
+            <div className="px-5 py-4 text-white flex items-center justify-between">
+              <h4 className="text-sm font-extrabold flex items-center gap-2">
+                {confirmModal.type === 'DISCARD' ? (
+                  <>
+                    <Ban className="w-4 h-4 text-sky-300" />
+                    발급 문서 보안 폐기
+                  </>
+                ) : confirmModal.type === 'RESTORE' ? (
+                  <>
+                    <ShieldCheck className="w-4 h-4 text-sky-300" />
+                    열람 제한(폐기) 해제
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-4 h-4 text-sky-300" />
+                    신청 내역 삭제 확인
+                  </>
+                )}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setConfirmModal(null)}
+                className="text-blue-200 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-100 p-5 space-y-4">
+              <div className="p-3.5 rounded-xl bg-white border border-slate-300 space-y-1.5">
+                <p className="text-xs font-extrabold text-[#0B1E3B]">
+                  [{confirmModal.target.branch}] {confirmModal.target.targetName} ·{' '}
+                  {confirmModal.target.docType}
+                </p>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  {confirmModal.type === 'DISCARD'
+                    ? '보안 폐기 시 사업장(MEMBER) 계정에서는 상세 열람 및 첨부 파일 다운로드가 즉시 차단됩니다.'
+                    : confirmModal.type === 'RESTORE'
+                    ? '해당 발급 건의 보안 폐기를 해제하여 사업장 계정의 열람 권한을 복구합니다.'
+                    : '이 문서 신청 내역을 완전히 삭제하시겠습니까? 삭제 후에는 복구할 수 없습니다.'}
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmModal(null)}
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  onClick={executeConfirmAction}
+                  className="px-4 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#1E3A8A] text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                >
+                  {confirmModal.type === 'DISCARD'
+                    ? '보안 폐기 실행'
+                    : confirmModal.type === 'RESTORE'
+                    ? '제한 해제하기'
+                    : '삭제하기'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
