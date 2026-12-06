@@ -240,14 +240,14 @@ export default function App() {
 
   const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
   const menuTitleMap = {
-    dashboard: 'Dashboard',
-    scheduler: 'Scheduler',
-    notices: 'Notice',
+    dashboard: '대시보드',
+    scheduler: '스케쥴러',
+    notices: '공지사항',
     'req-active': `${docGroupTitle} / ${isMaster ? '문서 접수 및 발급' : '문서 신청 및 진행'}`,
     'req-history': `${docGroupTitle} / 발급 내역`,
     'att-upload': `근태 관리 / ${isMaster ? '근태 보고 접수 · 확인' : '근태 등록하기'}`,
     'att-history': '근태 관리 / 보고 완료 내역',
-    surveys: 'Surveys',
+    surveys: '설문조사',
     'user-approval': '회원 관리 / 가입 승인 관리',
     'user-list': '회원 관리 / 가입 회원 정보',
   };
