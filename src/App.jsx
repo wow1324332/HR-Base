@@ -384,9 +384,6 @@ export default function App() {
               <MemberManageBoard memberUsers={memberUsers} />
             )}
           </section>
-          </div>
-
-</section>
 
               {/* AI 업무 비서: 대시보드에서는 우측 4칸 고정, 타 메뉴에서는 플로팅 팝업 전환 */}
               <aside
