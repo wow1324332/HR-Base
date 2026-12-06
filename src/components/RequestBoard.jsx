@@ -590,24 +590,24 @@ export default function RequestBoard({
               overdueTasks.length > 0 && todayTasks.length > 0 ? 'lg:grid-cols-2' : ''
             } gap-3`}
           >
-            {/* 1. 기한이 지난 미처리 요청 */}
+            {/* 1. 기한이 지난 미처리 요청 (핑크·로즈 경고 톤) */}
             {overdueTasks.length > 0 && (
-              <div className="p-4 rounded-xl bg-white border border-slate-400/90 shadow-sm space-y-2.5">
+              <div className="p-4 rounded-xl bg-rose-50/95 border border-rose-300 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-[#0B1E3B] text-sky-300 flex items-center justify-center shrink-0">
+                    <div className="w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
                       <AlertTriangle className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-extrabold text-[#0B1E3B]">
+                      <h4 className="text-xs font-extrabold text-rose-950">
                         희망 기한이 지난 미처리 요청
                       </h4>
-                      <p className="text-[11px] text-slate-500 font-semibold">
+                      <p className="text-[11px] text-rose-700 font-semibold">
                         우선 확인이 필요한 지연 문서 {overdueTasks.length}건
                       </p>
                     </div>
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#071429] text-sky-200 ring-1 ring-blue-400/40 text-[11px] font-extrabold">
+                  <span className="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-extrabold">
                     지연 {overdueTasks.length}건
                   </span>
                 </div>
@@ -624,20 +624,20 @@ export default function RequestBoard({
                           setRejectReason('');
                           setDetailReq(item);
                         }}
-                        className="px-3 py-2 rounded-lg bg-slate-100/90 hover:bg-blue-50 border border-slate-300/80 flex items-center justify-between gap-2 cursor-pointer transition"
+                        className="px-3 py-2 rounded-lg bg-white hover:bg-rose-100/60 border border-rose-200/90 flex items-center justify-between gap-2 cursor-pointer transition shadow-2xs"
                       >
                         <div className="flex items-center gap-2 min-w-0 text-xs">
-                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-300 text-[#0B1E3B] text-[10px] font-extrabold shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-900 text-[10px] font-extrabold shrink-0">
                             {item.branch}
                           </span>
-                          <strong className="font-extrabold text-[#0B1E3B] truncate">
+                          <strong className="font-extrabold text-slate-900 truncate">
                             {item.targetName}
                           </strong>
                           <span className="text-slate-500 text-[11px] truncate">
                             · {item.docType}
                           </span>
                         </div>
-                        <span className="text-[11px] font-extrabold text-[#0B1E3B] shrink-0">
+                        <span className="text-[11px] font-extrabold text-rose-600 shrink-0">
                           {dInfo?.shortDate} 희망 ({dInfo?.label})
                         </span>
                       </div>
@@ -755,6 +755,8 @@ export default function RequestBoard({
                         ? 'bg-slate-200/70 opacity-65 cursor-not-allowed select-none'
                         : isDiscarded
                         ? 'bg-slate-200/60 hover:bg-slate-200 cursor-pointer group'
+                        : dInfo?.tone === 'overdue'
+                        ? 'bg-rose-50/60 hover:bg-rose-100/60 cursor-pointer group'
                         : req.status === 'PENDING'
                         ? 'bg-white hover:bg-blue-50/50 cursor-pointer group'
                         : 'bg-slate-50/90 hover:bg-blue-50/40 cursor-pointer group'
@@ -827,7 +829,7 @@ export default function RequestBoard({
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold shrink-0 ${
                             dInfo.tone === 'overdue'
-                              ? 'bg-[#071429] text-sky-200 ring-1 ring-blue-400/50'
+                              ? 'bg-rose-600 text-white shadow-2xs'
                               : dInfo.tone === 'today'
                               ? 'bg-[#1D4ED8] text-white'
                               : 'bg-[#DBEAFE] text-[#0B1E3B] border border-[#93C5FD]'
@@ -1497,32 +1499,47 @@ export default function RequestBoard({
                 </span>
               </div>
 
-              {/* 희망 처리 기한 표시 (블루 톤온톤) */}
-              {detailReq.desiredDate && (
-                <div className="p-3.5 rounded-xl bg-[#DBEAFE]/70 border border-[#93C5FD] flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0B1E3B]">
-                    <CalendarClock className="w-4 h-4 text-[#1D4ED8]" />
-                    희망 처리 기한 : {detailReq.desiredDate} 까지
-                  </span>
-                  {(() => {
-                    const dInfo = getDesiredDateInfo(detailReq.desiredDate, detailReq.status);
-                    if (!dInfo) return null;
-                    return (
+              {/* 희망 처리 기한 표시 (평소 블루 톤온톤 · 지연 시 핑크 경고) */}
+              {detailReq.desiredDate &&
+                (() => {
+                  const dInfo = getDesiredDateInfo(detailReq.desiredDate, detailReq.status);
+                  const isOverdue = dInfo?.tone === 'overdue';
+                  return (
+                    <div
+                      className={`p-3.5 rounded-xl border flex items-center justify-between gap-2 ${
+                        isOverdue
+                          ? 'bg-rose-50 border-rose-300'
+                          : 'bg-[#DBEAFE]/70 border-[#93C5FD]'
+                      }`}
+                    >
                       <span
-                        className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold ${
-                          dInfo.tone === 'overdue'
-                            ? 'bg-[#071429] text-sky-200 ring-1 ring-blue-400/50'
-                            : dInfo.tone === 'today'
-                            ? 'bg-[#1D4ED8] text-white'
-                            : 'bg-[#2563EB] text-white'
+                        className={`inline-flex items-center gap-1.5 text-xs font-extrabold ${
+                          isOverdue ? 'text-rose-950' : 'text-[#0B1E3B]'
                         }`}
                       >
-                        {dInfo.label}
+                        <CalendarClock
+                          className={`w-4 h-4 ${
+                            isOverdue ? 'text-rose-600' : 'text-[#1D4ED8]'
+                          }`}
+                        />
+                        희망 처리 기한 : {detailReq.desiredDate} 까지
                       </span>
-                    );
-                  })()}
-                </div>
-              )}
+                      {dInfo && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                            isOverdue
+                              ? 'bg-rose-600 text-white'
+                              : dInfo.tone === 'today'
+                              ? 'bg-[#1D4ED8] text-white'
+                              : 'bg-[#2563EB] text-white'
+                          }`}
+                        >
+                          {dInfo.label}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
               {/* 공통: 대상 임직원 인적사항 (진한 슬레이트 컨테이너 + 화이트 필드 박스) */}
               <div className="p-4 rounded-xl bg-slate-200/90 space-y-3">
