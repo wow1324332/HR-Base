@@ -240,14 +240,14 @@ export default function App() {
 
   const docGroupTitle = isMaster ? '문서 접수 · 발급' : '문서 신청 · 수령';
   const menuTitleMap = {
-    dashboard: '통합 대시보드',
-    scheduler: '통합 스케줄러',
-    notices: '공지사항',
+    dashboard: 'Dashboard',
+    scheduler: 'Scheduler',
+    notices: 'Notice',
     'req-active': `${docGroupTitle} / ${isMaster ? '문서 접수 및 발급' : '문서 신청 및 진행'}`,
     'req-history': `${docGroupTitle} / 발급 내역`,
     'att-upload': `근태 관리 / ${isMaster ? '근태 보고 접수 · 확인' : '근태 등록하기'}`,
     'att-history': '근태 관리 / 보고 완료 내역',
-    surveys: '설문 관리',
+    surveys: 'Surveys',
     'user-approval': '회원 관리 / 가입 승인 관리',
     'user-list': '회원 관리 / 가입 회원 정보',
   };
@@ -289,28 +289,28 @@ export default function App() {
           </div>
         </header>
 
-        {/* 본문(독립 스크롤) + 우측 AI 비서(완전 고정) 그리드 */}
-        <main
-          onScroll={(e) => setIsBoardScrolled(e.currentTarget.scrollTop > 4)}
-          className="custom-scrollbar flex-1 min-h-0 max-w-7xl w-full mx-auto px-6 grid grid-cols-1 xl:grid-cols-12 gap-6 overflow-y-auto xl:overflow-hidden"
-        >
-          {/* 선택된 사이드바 메뉴에 따른 화면 전환 (대시보드 8칸 / 외 모든 메뉴 12칸 풀와이드) */}
+        {/* 본문 스크롤 래퍼 (커스텀 스크롤바를 화면 우측 끝에 배치) */}
+        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* 스크롤 내릴 때만 헤더 바로 아래에 얇게 켜지는 마이크로 블러 페이드 */}
           <div
-            className={`relative ${
-              activeMenu === 'dashboard' ? 'xl:col-span-8' : 'xl:col-span-12'
-            } xl:h-full xl:min-h-0 flex flex-col`}
-          >
-            {/* 스크롤 내릴 때만 좌측 보드 상단 경계에 얇게 켜지는 마이크로 블러 페이드 */}
-            <div
-              className={`pointer-events-none hidden xl:block absolute top-0 left-0 right-3 h-4 bg-gradient-to-b from-[#F4F7FB]/85 via-[#F4F7FB]/30 to-transparent backdrop-blur-[1.5px] z-10 transition-opacity duration-200 ${
-                isBoardScrolled ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
+            className={`pointer-events-none absolute top-0 left-0 right-3 h-4 bg-gradient-to-b from-[#F4F7FB]/85 via-[#F4F7FB]/30 to-transparent backdrop-blur-[1.5px] z-10 transition-opacity duration-200 ${
+              isBoardScrolled ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
 
-            <section
-              onScroll={(e) => setIsBoardScrolled(e.currentTarget.scrollTop > 4)}
-              className="custom-scrollbar flex-1 xl:h-full xl:overflow-y-auto xl:pr-2 pt-6 pb-8"
-            >
+          <main
+            onScroll={(e) => setIsBoardScrolled(e.currentTarget.scrollTop > 4)}
+            className="custom-scrollbar flex-1 min-h-0 w-full overflow-y-auto"
+          >
+            <div className="max-w-7xl w-full mx-auto px-6 pt-6 pb-10 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+              {/* 선택된 사이드바 메뉴에 따른 화면 전환 (대시보드 8칸 / 외 모든 메뉴 12칸 풀와이드) */}
+              <section
+                className={
+                  activeMenu === 'dashboard'
+                    ? 'xl:col-span-8 min-w-0'
+                    : 'xl:col-span-12 min-w-0'
+                }
+              >
           {activeMenu === 'dashboard' && (
               <DashboardHome
                 user={user}
@@ -386,54 +386,58 @@ export default function App() {
           </section>
           </div>
 
-          {/* AI 업무 비서: 대시보드에서는 우측 4칸 고정, 타 메뉴에서는 플로팅 팝업 전환 */}
-          <aside
-            className={
-              activeMenu === 'dashboard'
-                ? 'xl:col-span-4 pt-6 pb-20 xl:pb-0 xl:h-full xl:overflow-hidden'
-                : `fixed bottom-[152px] right-6 z-40 w-[calc(100vw-3rem)] sm:w-[390px] h-[520px] max-h-[calc(100vh-11.5rem)] origin-bottom-right transition-all duration-200 ${
-                    isAiFloatingOpen
-                      ? 'opacity-100 scale-100 translate-y-0 shadow-2xl'
-                      : 'opacity-0 scale-95 translate-y-3 pointer-events-none'
-                  }`
-            }
-          >
-            <div
-              className={
-                activeMenu === 'dashboard'
-                  ? 'h-[520px] xl:h-[calc(100vh-12rem)]'
-                  : 'h-full relative'
-              }
-            >
-              {/* 플로팅 팝업 상태일 때 외곽 우측 상단 닫기 버튼 */}
-              {activeMenu !== 'dashboard' && isAiFloatingOpen && (
-                <button
-                  type="button"
-                  onClick={() => setIsAiFloatingOpen(false)}
-                  title="AI 비서 접기"
-                  className="absolute -top-2.5 -right-2.5 z-20 w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-white border-2 border-white shadow-md flex items-center justify-center transition cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+</section>
 
-              <RamosAiPanel
-                user={user}
-                scopedRequests={scopedRequests}
-                notices={notices}
-                scopedAttendance={scopedAttendance}
-                pendingUserCount={pendingUserCount}
-                onNavigate={setActiveMenu}
-                onOpenRequestModal={(prefillData) =>
-                  setExternalFormModal({
-                    isOpen: true,
-                    prefill: prefillData,
-                  })
+              {/* AI 업무 비서: 대시보드에서는 우측 4칸 고정, 타 메뉴에서는 플로팅 팝업 전환 */}
+              <aside
+                className={
+                  activeMenu === 'dashboard'
+                    ? 'xl:col-span-4 pb-20 xl:pb-0 xl:sticky xl:top-6'
+                    : `fixed bottom-[152px] right-6 z-40 w-[calc(100vw-3rem)] sm:w-[390px] h-[520px] max-h-[calc(100vh-11.5rem)] origin-bottom-right transition-all duration-200 ${
+                        isAiFloatingOpen
+                          ? 'opacity-100 scale-100 translate-y-0 shadow-2xl'
+                          : 'opacity-0 scale-95 translate-y-3 pointer-events-none'
+                      }`
                 }
-              />
+              >
+                <div
+                  className={
+                    activeMenu === 'dashboard'
+                      ? 'h-[520px] xl:h-[calc(100vh-12rem)]'
+                      : 'h-full relative'
+                  }
+                >
+                  {/* 플로팅 팝업 상태일 때 외곽 우측 상단 닫기 버튼 */}
+                  {activeMenu !== 'dashboard' && isAiFloatingOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setIsAiFloatingOpen(false)}
+                      title="AI 비서 접기"
+                      className="absolute -top-2.5 -right-2.5 z-20 w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-white border-2 border-white shadow-md flex items-center justify-center transition cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  <RamosAiPanel
+                    user={user}
+                    scopedRequests={scopedRequests}
+                    notices={notices}
+                    scopedAttendance={scopedAttendance}
+                    pendingUserCount={pendingUserCount}
+                    onNavigate={setActiveMenu}
+                    onOpenRequestModal={(prefillData) =>
+                      setExternalFormModal({
+                        isOpen: true,
+                        prefill: prefillData,
+                      })
+                    }
+                  />
+                </div>
+              </aside>
             </div>
-          </aside>
-        </main>
+          </main>
+        </div>
       </div>
 
       {/* 대시보드 외 메뉴 전용: 메신저 플로팅 바로 위에 위치하는 Ramos AI 플로팅 토글 버튼 */}
