@@ -158,7 +158,7 @@ export default function RamosAiPanel({
     role: 'assistant',
     text: isMaster
       ? `안녕하세요, ${user.name} 총괄님! 실시간 인사 현황 브리핑이나 미제출 사업장 조회, 임직원 신청 이력 검색을 도와드릴까요?`
-      : `안녕하세요, ${user.branch} ${user.name}님! 서류 발급이 필요하시면 "홍진의 님의 재직증명서 발급해줘"처럼 말씀해 주세요. 제가 필요한 정보를 하나씩 여쭤보고 접수까지 직접 완료해 드립니다!`,
+      : `안녕하세요, ${user.branch} ${user.name}님! 서류 발급이 필요하시면 "홍길동 님의 재직증명서 발급해줘"처럼 말씀해 주세요. 제가 필요한 정보를 하나씩 여쭤보고 접수까지 직접 완료해 드립니다!`,
     actions: isMaster
       ? [
           { label: '오늘 대기 건 통합 브리핑', prompt: '오늘 대기 건 브리핑해줘' },
@@ -222,7 +222,7 @@ export default function RamosAiPanel({
     const foundPos = positions.find((p) => rawText.includes(p));
     if (foundPos && !isDependent) draft.position = foundPos;
 
-    // 이름 추출 (예: "홍진의님의", "홍진의 님", "홍진의 대리", "홍진의 재직증명서")
+    // 이름 추출 (예: "홍길동님의", "홍길동 님", "홍길동 대리", "홍길동 재직증명서")
     const namePatterns = [
       /([가-힣]{2,4}?)\s*(?:님|씨)/,
       /([가-힣]{2,4}?)\s+(?:사원|주임|대리|과장|차장|부장|팀장|반장|소장|이사)/,
@@ -760,7 +760,7 @@ export default function RamosAiPanel({
     );
     const thisYm = getThisYearMonth();
 
-    // 0. [MASTER 전용] "발급 처리 해줘", "홍진의 건 발급해줘", "승인 처리해줘" -> 대기 문서 발급 모드 실행!
+    // 0. [MASTER 전용] "발급 처리 해줘", "홍길동 건 발급해줘", "승인 처리해줘" -> 대기 문서 발급 모드 실행!
     const isExplicitNewIntake =
       q.includes('새로') || q.includes('신규') || q.includes('대리 접수') || q.includes('새 접수');
 
@@ -1097,7 +1097,7 @@ export default function RamosAiPanel({
     appendAssistantMsg({
       text: isMaster
         ? `제가 도와드릴 수 있는 명령어입니다!\n• "오늘 대기 건 브리핑해줘"\n• "이번 달 근태 미제출 지사 알려줘"\n• 임직원 성명 입력 시 신청 이력 조회`
-        : `아래처럼 편하게 말씀해 보세요!\n• "홍진의 님의 재직증명서 발급해줘"\n• "건강보험 피부양자 등재 신청해줘"\n• "현재 진행 현황 요약해줘"`,
+        : `아래처럼 편하게 말씀해 보세요!\n• "홍길동 님의 재직증명서 발급해줘"\n• "건강보험 피부양자 등재 신청해줘"\n• "현재 진행 현황 요약해줘"`,
     });
   };
 
@@ -1430,7 +1430,7 @@ return (
               ? '답변을 입력해 주세요 ("취소" 입력 시 중단)...'
               : isMaster
               ? '브리핑 요청 또는 임직원 이름 검색...'
-              : '예: 홍진의 님의 재직증명서 발급해줘'
+              : '예: 홍길동 님의 재직증명서 발급해줘'
           }
           className="flex-1 px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 focus:border-blue-400 focus:bg-white/15 focus:outline-none text-xs text-white placeholder-blue-200/45 font-medium transition"
         />
