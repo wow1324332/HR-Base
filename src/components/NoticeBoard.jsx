@@ -58,6 +58,8 @@ import { ROLES } from '../constants';
   const [attachedFiles, setAttachedFiles] = useState([]);
   const fileInputRef = useRef(null);
   const [savingNotice, setSavingNotice] = useState(false);
+  const [deleteTargetNotice, setDeleteTargetNotice] = useState(null);
+  const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState(null);
 
 // 1. 상위(App.jsx)에서 내려온 실시간 공지 목록과 열려 있는 상세 모달 동기화
   useEffect(() => {
@@ -219,19 +221,22 @@ import { ROLES } from '../constants';
     }
   };
 
-  // [MASTER] 공지사항 삭제
-  const handleDeleteNotice = async (target) => {
-    if (!isMaster) return;
-    if (!window.confirm(`[${target.title}] 공지사항을 삭제하시겠습니까?`)) return;
+  // [MASTER] 공지사항 삭제 모달 열기 및 실제 삭제 실행
+  const handleDeleteNotice = (target) => {
+    if (!isMaster || !target) return;
+    setDeleteTargetNotice(target);
+  };
 
+  const executeDeleteNotice = async () => {
+    if (!isMaster || !deleteTargetNotice) return;
     try {
-      await deleteDoc(doc(db, 'hr_notices', target.id));
-      if (detailNotice?.id === target.id) {
+      await deleteDoc(doc(db, 'hr_notices', deleteTargetNotice.id));
+      if (detailNotice?.id === deleteTargetNotice.id) {
         setDetailNotice(null);
       }
+      setDeleteTargetNotice(null);
     } catch (err) {
       console.error(err);
-      alert('공지사항 삭제 중 오류가 발생했습니다.');
     }
   };
 
@@ -266,11 +271,10 @@ import { ROLES } from '../constants';
     }
   };
 
-  // 댓글 삭제 (MASTER는 전체 삭제 가능, MEMBER는 본인 댓글만 삭제 가능)
+  // 댓글 삭제 (시스템 팝업 없이 인라인 2단계 확인)
   const handleDeleteComment = async (comment) => {
     const myKey = user.empNo || user.uid;
     if (!isMaster && comment.authorKey !== myKey) return;
-    if (!window.confirm('이 댓글을 삭제하시겠습니까?')) return;
 
     try {
       await deleteDoc(
@@ -279,6 +283,7 @@ import { ROLES } from '../constants';
       await updateDoc(doc(db, 'hr_notices', detailNotice.id), {
         commentCount: increment(-1),
       });
+      setConfirmDeleteCommentId(null);
     } catch (err) {
       console.error(err);
     }
@@ -418,29 +423,36 @@ import { ROLES } from '../constants';
                   <div
                     key={notice.id}
                     onClick={() => handleOpenNotice(notice)}
-                    className={`px-4 py-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group border-b border-slate-300/90 border-l-4 ${
+                    className={`px-4 py-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group border-b border-slate-300/90 ${
                       notice.isPinned
-                        ? 'bg-blue-50/75 hover:bg-blue-100/75 border-l-[#0B1E3B]'
+                        ? isUnread
+                          ? 'bg-blue-50/90 hover:bg-blue-100/80'
+                          : 'bg-blue-50/40 hover:bg-blue-50/80'
                         : isUnread
-                        ? 'bg-sky-50/40 hover:bg-blue-50/60 border-l-blue-500'
-                        : 'bg-white hover:bg-slate-50 border-l-transparent'
+                        ? 'bg-white hover:bg-blue-50/50'
+                        : 'bg-slate-100/80 hover:bg-slate-200/60'
                     }`}
                   >
-                    {/* 좌측 공지 제목 및 블루 톤온톤 배지 */}
+                    {/* 좌측: 읽음 상태 배지 + 공지 구분 + 제목 */}
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      {notice.isPinned ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#0B1E3B] text-white shrink-0">
-                          <Pin className="w-3 h-3 text-sky-300" /> 필독 공지
+                      {isUnread ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#2563EB] text-white text-[11px] font-extrabold shadow-2xs shrink-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-sky-200" />
+                          미확인
                         </span>
                       ) : (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-slate-100 text-[#1E3A8A] border border-slate-300 shrink-0">
-                          일반 공지
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-200/90 text-slate-500 border border-slate-300/80 text-[11px] font-bold shrink-0">
+                          읽음
                         </span>
                       )}
 
-                      {isUnread && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-[#2563EB] text-white text-[10px] font-extrabold tracking-tight ring-1 ring-sky-300/60 shrink-0">
-                          NEW
+                      {notice.isPinned ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#0B1E3B] text-white shrink-0">
+                          <Pin className="w-3 h-3 text-sky-300" /> 필독
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-white text-slate-600 border border-slate-300 shrink-0">
+                          일반
                         </span>
                       )}
 
@@ -461,7 +473,13 @@ import { ROLES } from '../constants';
                         </span>
                       )}
 
-                      <span className="text-sm font-extrabold text-[#0B1E3B] group-hover:text-blue-700 transition truncate">
+                      <span
+                        className={`text-sm transition truncate ${
+                          isUnread
+                            ? 'font-extrabold text-[#0B1E3B] group-hover:text-blue-700'
+                            : 'font-semibold text-slate-500 group-hover:text-slate-800'
+                        }`}
+                      >
                         {notice.title}
                       </span>
 
@@ -672,16 +690,34 @@ import { ROLES } from '../constants';
                             </p>
                           </div>
 
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteComment(c)}
-                              title="댓글 삭제"
-                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          {canDelete &&
+                            (confirmDeleteCommentId === c.id ? (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteComment(c)}
+                                  className="px-2 py-0.5 rounded-md bg-[#0B1E3B] hover:bg-blue-700 text-white text-[10px] font-extrabold cursor-pointer"
+                                >
+                                  삭제확인
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteCommentId(null)}
+                                  className="px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer"
+                                >
+                                  취소
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteCommentId(c.id)}
+                                title="댓글 삭제"
+                                className="p-1 rounded-lg text-slate-400 hover:text-[#0B1E3B] hover:bg-slate-100 transition cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            ))}
                         </div>
                       );
                     })
@@ -995,6 +1031,61 @@ import { ROLES } from '../constants';
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* [모달 3] 시스템 팝업 대체용 커스텀 공지 삭제 확인 모달 */}
+      {deleteTargetNotice && isMaster && (
+        <div
+          onClick={() => setDeleteTargetNotice(null)}
+          className="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#0B1E3B] w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden border border-white/10"
+          >
+            <div className="px-5 py-4 text-white flex items-center justify-between">
+              <h4 className="text-sm font-extrabold flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-sky-300" />
+                공지사항 삭제 확인
+              </h4>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetNotice(null)}
+                className="text-blue-200 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-100 p-5 space-y-4">
+              <div className="p-3.5 rounded-xl bg-white border border-slate-300 space-y-1">
+                <p className="text-xs font-extrabold text-[#0B1E3B] break-words">
+                  “{deleteTargetNotice.title}”
+                </p>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  이 공지사항을 삭제하시겠습니까? 삭제된 공지와 댓글은 복구할 수 없습니다.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTargetNotice(null)}
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  onClick={executeDeleteNotice}
+                  className="px-4 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#1E3A8A] text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                >
+                  삭제하기
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
