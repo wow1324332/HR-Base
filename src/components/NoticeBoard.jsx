@@ -337,29 +337,34 @@ import { ROLES } from '../constants';
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-      {/* 보드 상단 블루 헤더 */}
-      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="bg-[#DCE5F2] rounded-2xl border border-slate-300 shadow-[0_10px_28px_-8px_rgba(11,30,59,0.18)] overflow-hidden">
+      {/* 상단 다크 네이비 컨트롤 헤더 */}
+      <div className="p-5 bg-gradient-to-r from-[#0B1E3B] via-[#102A52] to-[#17376E] text-white border-b border-blue-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
-            HR 공지사항
-          </h3>
-          <p className="text-xs text-slate-600 mt-0.5">
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-extrabold text-white tracking-tight">
+              HR 공지사항
+            </h3>
+            <span className="px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-extrabold text-sky-300">
+              총 {visibleNotices.length}건
+            </span>
+          </div>
+          <p className="text-xs text-blue-200/80 mt-0.5">
             본사 HR 총괄 주요 지침 및 인사 일정 공지를 확인하고 댓글로 소통합니다.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           {/* 검색창 */}
-          <div className="relative w-full sm:w-52">
+          <div className="relative w-full sm:w-56">
             <input
               type="text"
               value={searchKeyword}
               onChange={(e) => setSearchKeyword(e.target.value)}
               placeholder="공지 제목 · 내용 검색"
-              className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-blue-200/80 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full pl-8 pr-3 py-2 text-xs bg-white text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal border border-white/20 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-sky-400"
             />
-            <Search className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-blue-600 absolute left-2.5 top-2.5" />
           </div>
 
           {/* MASTER 전용: 공지 등록 버튼 */}
@@ -367,7 +372,7 @@ import { ROLES } from '../constants';
             <button
               type="button"
               onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>공지 등록</span>
@@ -376,129 +381,141 @@ import { ROLES } from '../constants';
         </div>
       </div>
 
-      {/* 공지사항 목록 */}
-      <div className="p-5 space-y-3 min-h-[360px]">
-        {visibleNotices.length === 0 ? (
-          <div className="py-20 text-center px-4">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
-              <Megaphone className="w-6 h-6" />
-            </div>
-            <p className="text-sm font-bold text-slate-700">
-              등록된 공지사항이 없습니다.
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              {isMaster
-                ? '우측 상단 [공지 등록] 버튼을 눌러 전 사업장에 새 공지를 전달해 보세요.'
-                : '본사에서 공지사항을 등록하면 이곳에 실시간으로 표시됩니다.'}
-            </p>
+      {/* 공지사항 베젤 및 리스트 영역 */}
+      <div className="p-3 sm:p-4">
+        <div className="bg-white rounded-xl border border-slate-400/80 shadow-sm overflow-hidden">
+          {/* 목록 서브 헤더 바 */}
+          <div className="px-4 py-2.5 bg-[#132C52] text-white border-b border-slate-400/80 flex items-center justify-between text-xs font-extrabold select-none">
+            <span>공지 구분 · 제목</span>
+            <span className="hidden sm:inline text-blue-200">
+              등록일시 {isMaster ? '· 관리' : ''}
+            </span>
           </div>
-        ) : (
-          visibleNotices.map((notice) => {
-            const isUnread =
-              !Array.isArray(notice.readBy) || !notice.readBy.includes(myKey);
 
-            return (
-              <div
-                key={notice.id}
-                onClick={() => handleOpenNotice(notice)}
-                className={`p-4 rounded-xl transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group ${
-                  notice.isPinned
-                    ? 'bg-blue-100/80 hover:bg-blue-200/70'
-                    : 'bg-slate-200/75 hover:bg-slate-300/70'
-                }`}
-              >
-                {/* 좌측 공지 제목 및 배지 */}
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  {notice.isPinned ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#0B1E3B] text-white">
-                      <Pin className="w-3 h-3 text-blue-300" /> 필독 공지
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-white text-slate-700">
-                      일반 공지
-                    </span>
-                  )}
+          {/* 공지사항 목록 바디 */}
+          <div className="divide-y divide-slate-300/90 min-h-[360px]">
+            {visibleNotices.length === 0 ? (
+              <div className="py-20 text-center px-4">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200/80 text-blue-500 flex items-center justify-center mx-auto mb-3">
+                  <Megaphone className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-[#0B1E3B]">
+                  등록된 공지사항이 없습니다.
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  {isMaster
+                    ? '우측 상단 [공지 등록] 버튼을 눌러 전 사업장에 새 공지를 전달해 보세요.'
+                    : '본사에서 공지사항을 등록하면 이곳에 실시간으로 표시됩니다.'}
+                </p>
+              </div>
+            ) : (
+              visibleNotices.map((notice) => {
+                const isUnread =
+                  !Array.isArray(notice.readBy) || !notice.readBy.includes(myKey);
+                const sch = getScheduleBadgeInfo(notice);
 
-                  {isUnread && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold tracking-tight shrink-0">
-                      NEW
-                    </span>
-                  )}
-
-                  {(() => {
-                    const sch = getScheduleBadgeInfo(notice);
-                    if (!sch) return null;
-                    return (
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold shrink-0 ${
-                          sch.tone === 'ended'
-                            ? 'bg-slate-300 text-slate-600'
-                            : sch.tone === 'urgent'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-indigo-100 text-indigo-800'
-                        }`}
-                      >
-                        <CalendarClock className="w-3 h-3" />
-                        <span>
-                          {sch.rangeText} ({sch.statusLabel})
+                return (
+                  <div
+                    key={notice.id}
+                    onClick={() => handleOpenNotice(notice)}
+                    className={`px-4 py-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group border-l-4 ${
+                      notice.isPinned
+                        ? 'bg-blue-50/75 hover:bg-blue-100/75 border-l-[#0B1E3B]'
+                        : isUnread
+                        ? 'bg-sky-50/40 hover:bg-blue-50/60 border-l-blue-500'
+                        : 'bg-white hover:bg-slate-50 border-l-transparent'
+                    }`}
+                  >
+                    {/* 좌측 공지 제목 및 블루 톤온톤 배지 */}
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      {notice.isPinned ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#0B1E3B] text-white shrink-0">
+                          <Pin className="w-3 h-3 text-sky-300" /> 필독 공지
                         </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-slate-100 text-[#1E3A8A] border border-slate-300 shrink-0">
+                          일반 공지
+                        </span>
+                      )}
+
+                      {isUnread && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-[#2563EB] text-white text-[10px] font-extrabold tracking-tight ring-1 ring-sky-300/60 shrink-0">
+                          NEW
+                        </span>
+                      )}
+
+                      {sch && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold shrink-0 ${
+                            sch.tone === 'ended'
+                              ? 'bg-slate-200 text-slate-500 border border-slate-300'
+                              : sch.tone === 'urgent'
+                              ? 'bg-[#071429] text-sky-200 ring-1 ring-blue-400/50'
+                              : 'bg-[#DBEAFE] text-[#0B1E3B] border border-[#93C5FD]'
+                          }`}
+                        >
+                          <CalendarClock className="w-3 h-3" />
+                          <span>
+                            {sch.rangeText} ({sch.statusLabel})
+                          </span>
+                        </span>
+                      )}
+
+                      <span className="text-sm font-extrabold text-[#0B1E3B] group-hover:text-blue-700 transition truncate">
+                        {notice.title}
                       </span>
-                    );
-                  })()}
 
-                  <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition truncate">
-                    {notice.title}
-                  </span>
+                      {notice.attachments?.length > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-[#1E3A8A] text-[10px] font-extrabold shrink-0">
+                          <Paperclip className="w-3 h-3" />
+                          {notice.attachments.length}
+                        </span>
+                      )}
 
-                {notice.attachments?.length > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-white text-[10px] font-extrabold shrink-0">
-                    <Paperclip className="w-3 h-3" />
-                    {notice.attachments.length}
-                  </span>
-                )}
+                      {(notice.commentCount || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1D4ED8] text-white text-[10px] font-extrabold shrink-0">
+                          <MessageCircle className="w-3 h-3" />
+                          {notice.commentCount}
+                        </span>
+                      )}
+                    </div>
 
-                {(notice.commentCount || 0) > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-extrabold">
-                    <MessageCircle className="w-3 h-3" />
-                    {notice.commentCount}
-                  </span>
-                )}
-              </div>
-
-              {/* 우측 작성일시 & MASTER 전용 빠른 수정/삭제 */}
-              <div
-                className="flex items-center gap-2 shrink-0"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <span className="text-[11px] text-slate-500 font-semibold mr-1">
-                  {formatDate(notice.createdAtClient)}
-                </span>
-
-                {isMaster && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(notice)}
-                      title="공지 수정"
-                      className="p-1.5 rounded-xl bg-white hover:bg-blue-600 text-slate-600 hover:text-white transition cursor-pointer"
+                    {/* 우측 작성일시 & MASTER 전용 빠른 수정/삭제 */}
+                    <div
+                      className="flex items-center gap-1.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteNotice(notice)}
-                      title="공지 삭제"
-                      className="p-1.5 rounded-xl bg-white hover:bg-rose-600 text-slate-600 hover:text-white transition cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-            );
-          })
-        )}
+                      <span className="text-[11px] text-slate-500 font-semibold mr-1.5">
+                        {formatDate(notice.createdAtClient)}
+                      </span>
+
+                      {isMaster && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(notice)}
+                            title="공지 수정"
+                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-[#0B1E3B] border border-slate-300 hover:border-[#0B1E3B] text-slate-600 hover:text-white transition cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteNotice(notice)}
+                            title="공지 삭제"
+                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-[#1E3A8A] border border-slate-300 hover:border-[#1E3A8A] text-slate-600 hover:text-white transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
       </div>
 
       {/* [모달 1] 공지사항 상세 열람 및 실시간 댓글 모달 (전체 회원 열람·댓글 가능) */}
@@ -532,9 +549,9 @@ import { ROLES } from '../constants';
             <div className="custom-scrollbar bg-slate-100 p-5 space-y-4 overflow-y-auto flex-1">
               {/* 스케줄 공지인 경우 상단 일정 · 기한 배너 표시 */}
               {detailNotice.isSchedule && detailNotice.scheduleStart && (
-                <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="p-3.5 rounded-xl bg-[#DBEAFE]/70 border border-[#93C5FD] flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <CalendarClock className="w-4 h-4 text-[#1D4ED8] shrink-0" />
                     <span className="text-xs font-extrabold text-[#0B1E3B]">
                       업무 · 일정 기간 : {detailNotice.scheduleStart} ~ {detailNotice.scheduleEnd}
                     </span>
@@ -548,8 +565,8 @@ import { ROLES } from '../constants';
                           sch.tone === 'ended'
                             ? 'bg-slate-200 text-slate-600'
                             : sch.tone === 'urgent'
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-indigo-600 text-white'
+                            ? 'bg-[#071429] text-sky-200 ring-1 ring-blue-400/50'
+                            : 'bg-[#1D4ED8] text-white'
                         }`}
                       >
                         {sch.statusLabel}
