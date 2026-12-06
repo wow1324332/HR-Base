@@ -393,7 +393,7 @@ import { ROLES } from '../constants';
           </div>
 
           {/* 공지사항 목록 바디 */}
-          <div className="divide-y divide-slate-300/90 min-h-[360px]">
+          <div className="bg-slate-100/90 min-h-[360px]">
             {visibleNotices.length === 0 ? (
               <div className="py-20 text-center px-4">
                 <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200/80 text-blue-500 flex items-center justify-center mx-auto mb-3">
@@ -418,7 +418,7 @@ import { ROLES } from '../constants';
                   <div
                     key={notice.id}
                     onClick={() => handleOpenNotice(notice)}
-                    className={`px-4 py-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group border-l-4 ${
+                    className={`px-4 py-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group border-b border-slate-300/90 border-l-4 ${
                       notice.isPinned
                         ? 'bg-blue-50/75 hover:bg-blue-100/75 border-l-[#0B1E3B]'
                         : isUnread
@@ -579,13 +579,13 @@ import { ROLES } from '../constants';
               {/* 공지 본문 카드 */}
               <div className="bg-white border border-slate-300 rounded-xl p-4 shadow-sm space-y-3">
                 <div className="pb-3 border-b border-slate-200 space-y-1.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-start gap-2">
                     {detailNotice.isPinned && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0B1E3B] text-white text-[10px] font-extrabold">
-                        <Pin className="w-3 h-3 text-blue-300" /> 필독
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 mt-0.5 rounded-md bg-[#0B1E3B] text-white text-[10px] font-extrabold shrink-0 whitespace-nowrap">
+                        <Pin className="w-3 h-3 text-sky-300 shrink-0" /> 필독
                       </span>
                     )}
-                    <h3 className="text-base font-extrabold text-slate-900">
+                    <h3 className="text-base font-extrabold text-slate-900 leading-snug break-words min-w-0">
                       {detailNotice.title}
                     </h3>
                   </div>
