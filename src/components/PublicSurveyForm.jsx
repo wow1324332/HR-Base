@@ -582,7 +582,7 @@ export default function PublicSurveyForm({ surveyId }) {
               </label>
               <input
                 type="text"
-                placeholder="예: 갑각류 알레르기가 있습니다 / 아기 의자 1개 부탁드립니다."
+                placeholder="예: 배우자는 레어로 변경부탁드립니다."
                 value={commonMemo}
                 onChange={(e) => setCommonMemo(e.target.value)}
                 className="w-full px-3.5 py-3 text-base sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600"
