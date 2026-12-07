@@ -339,16 +339,16 @@ export default function SurveyBoard({ user, surveys = [] }) {
     const isClosed = activeSurvey.status === 'CLOSED';
 
     return (
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-        {/* 상단 헤더 */}
-        <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 space-y-3">
+      <div className="bg-[#DCE5F2] rounded-2xl border border-slate-300 shadow-[0_10px_28px_-8px_rgba(11,30,59,0.18)] overflow-hidden">
+        {/* 상단 다크 네이비 컨트롤 헤더 */}
+        <div className="p-5 bg-gradient-to-r from-[#0B1E3B] via-[#102A52] to-[#17376E] text-white border-b border-blue-950 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setActiveSurveyId(null)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-blue-200 text-xs font-extrabold text-[#0B1E3B] hover:bg-blue-50 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-extrabold text-white transition cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3.5 h-3.5 text-sky-300" />
               <span>설문 목록으로</span>
             </button>
 
@@ -356,16 +356,16 @@ export default function SurveyBoard({ user, surveys = [] }) {
               <button
                 type="button"
                 onClick={() => handleCopyLink(activeSurvey.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-blue-200 hover:border-blue-500 text-xs font-extrabold text-blue-700 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-blue-50 text-xs font-extrabold text-[#0B1E3B] shadow-2xs transition cursor-pointer"
               >
                 {copiedId === activeSurvey.id ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    <span className="text-emerald-700">링크 복사됨!</span>
+                    <Check className="w-3.5 h-3.5 text-blue-600" />
+                    <span className="text-blue-700">링크 복사됨!</span>
                   </>
                 ) : (
                   <>
-                    <Link2 className="w-3.5 h-3.5" />
+                    <Link2 className="w-3.5 h-3.5 text-blue-600" />
                     <span>응답 링크 복사</span>
                   </>
                 )}
@@ -375,7 +375,7 @@ export default function SurveyBoard({ user, surveys = [] }) {
                 href={getSurveyUrl(activeSurvey.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-blue-100 hover:text-white transition"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>미리보기</span>
@@ -386,8 +386,8 @@ export default function SurveyBoard({ user, surveys = [] }) {
                 onClick={() => toggleSurveyStatus(activeSurvey)}
                 className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
                   isClosed
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'bg-slate-800 hover:bg-slate-900 text-white'
+                    ? 'bg-sky-400 hover:bg-sky-300 text-[#0B1E3B]'
+                    : 'bg-[#071429]/90 hover:bg-[#071429] border border-white/15 text-blue-100'
                 }`}
               >
                 {isClosed ? (
@@ -396,7 +396,7 @@ export default function SurveyBoard({ user, surveys = [] }) {
                   </>
                 ) : (
                   <>
-                    <Lock className="w-3.5 h-3.5" /> <span>응답 마감하기</span>
+                    <Lock className="w-3.5 h-3.5 text-sky-300" /> <span>응답 마감하기</span>
                   </>
                 )}
               </button>
@@ -405,7 +405,7 @@ export default function SurveyBoard({ user, surveys = [] }) {
                 type="button"
                 onClick={handleExportCsv}
                 disabled={flatAttendees.length === 0}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-500 hover:bg-blue-400 disabled:opacity-40 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>엑셀(CSV) 다운로드</span>
@@ -413,28 +413,40 @@ export default function SurveyBoard({ user, surveys = [] }) {
             </div>
           </div>
 
-          <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+          <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-extrabold text-[#0B1E3B]">
-                {activeSurvey.title}
-              </h3>
-              <p className="text-xs text-slate-600 mt-0.5">
-                응답 완료 <strong className="text-blue-700">{responses.length}팀</strong> · 총 참석 인원{' '}
-                <strong className="text-blue-700">{flatAttendees.length}명</strong>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                    isClosed
+                      ? 'bg-white/15 text-blue-200 border border-white/15'
+                      : 'bg-blue-500 text-white'
+                  }`}
+                >
+                  {isClosed ? '마감됨' : '진행중'}
+                </span>
+                <h3 className="text-base font-extrabold text-white tracking-tight">
+                  {activeSurvey.title}
+                </h3>
+              </div>
+              <p className="text-xs text-blue-200/85 mt-1">
+                응답 완료 <strong className="text-sky-300">{responses.length}팀</strong> · 총 참석 인원{' '}
+                <strong className="text-sky-300">{flatAttendees.length}명</strong>
               </p>
             </div>
           </div>
         </div>
 
-        <div className="p-5 space-y-6">
-          {/* 1. 객관식 문항별 수량 요약 (식당 발주용) */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-extrabold text-[#0B1E3B] flex items-center gap-1.5">
-              <BarChart3 className="w-4 h-4 text-blue-600" />
+        {/* 베젤 내부 영역 */}
+        <div className="p-3 sm:p-4 space-y-4">
+          {/* 1. 객관식 문항별 수량 요약 카드 */}
+          <div className="bg-white rounded-xl border border-slate-400/80 shadow-sm overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#132C52] text-white border-b border-slate-400/80 flex items-center gap-1.5 text-xs font-extrabold select-none">
+              <BarChart3 className="w-3.5 h-3.5 text-sky-300" />
               <span>항목별 실시간 집계 요약</span>
-            </h4>
+            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="p-4 bg-slate-100/90 grid grid-cols-1 md:grid-cols-2 gap-3">
               {(activeSurvey.questions || [])
                 .filter((q) => q.type !== 'TEXT')
                 .map((q) => {
@@ -456,17 +468,19 @@ export default function SurveyBoard({ user, surveys = [] }) {
                   return (
                     <div
                       key={q.id}
-                      className="p-4 rounded-xl bg-slate-100 border border-slate-200/80 space-y-2.5"
+                      className="p-3.5 rounded-xl bg-white border border-slate-300 shadow-2xs space-y-2.5"
                     >
                       <p className="text-xs font-extrabold text-[#0B1E3B]">{q.title}</p>
                       <div className="space-y-1.5">
                         {Object.entries(counts).map(([optName, cnt]) => (
                           <div
                             key={optName}
-                            className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-slate-200/80 text-xs"
+                            className="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-lg border border-slate-200 text-xs"
                           >
                             <span className="font-semibold text-slate-700">{optName}</span>
-                            <strong className="font-extrabold text-blue-700">{cnt}명</strong>
+                            <strong className="px-2 py-0.5 rounded-md bg-[#DBEAFE] text-[#1E3A8A] font-extrabold">
+                              {cnt}명
+                            </strong>
                           </div>
                         ))}
                       </div>
@@ -476,29 +490,29 @@ export default function SurveyBoard({ user, surveys = [] }) {
             </div>
           </div>
 
-          {/* 2. 개별 참석자 명단 & 좌석 번호 배정 표 (현장 서빙용) */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h4 className="text-xs font-extrabold text-[#0B1E3B] flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-blue-600" />
-                <span>참석자별 상세 선택 & 좌석 번호 매핑 ({flatAttendees.length}명)</span>
-              </h4>
-              <span className="text-[11px] text-slate-400 font-semibold">
-                * 좌석번호 입력 후 칸 밖을 클릭하면 자동 저장됩니다
+          {/* 2. 개별 참석자 명단 & 좌석 번호 배정 표 카드 */}
+          <div className="bg-white rounded-xl border border-slate-400/80 shadow-sm overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#132C52] text-white border-b border-slate-400/80 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold select-none">
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-sky-300" />
+                참석자별 상세 선택 & 좌석 번호 매핑 ({flatAttendees.length}명)
+              </span>
+              <span className="text-[11px] text-blue-200 font-semibold">
+                좌석번호 입력 후 칸 밖을 클릭하면 자동 저장됩니다
               </span>
             </div>
 
             {flatAttendees.length === 0 ? (
-              <div className="py-14 text-center bg-slate-50 rounded-xl border border-slate-200/70">
+              <div className="py-16 text-center bg-slate-100/90 px-4">
                 <p className="text-xs font-bold text-slate-500">
                   아직 접수된 설문 응답이 없습니다. 상단 [응답 링크 복사]로 링크를 전달해 보세요!
                 </p>
               </div>
             ) : (
-            <div className="custom-scrollbar overflow-x-auto rounded-xl border border-slate-200">
+              <div className="custom-scrollbar overflow-x-auto bg-slate-100/90">
                 <table className="w-full min-w-max text-xs text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#0B1E3B] text-white whitespace-nowrap">
+                    <tr className="bg-[#0B1E3B] text-white whitespace-nowrap border-b border-slate-400/80">
                       <th className="py-3 px-3.5 font-extrabold w-28">좌석 / 테이블</th>
                       <th className="py-3 px-3.5 font-extrabold">참석자 성명</th>
                       <th className="py-3 px-3.5 font-extrabold text-center w-24">구분</th>
@@ -519,11 +533,14 @@ export default function SurveyBoard({ user, surveys = [] }) {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 bg-white">
+                  <tbody className="bg-white">
                     {flatAttendees.map((row) => {
                       const draftKey = `${row.responseId}__${row.attId}`;
                       return (
-                        <tr key={draftKey} className="hover:bg-blue-50/40 transition">
+                        <tr
+                          key={draftKey}
+                          className="hover:bg-blue-50/50 transition border-b border-slate-300/90"
+                        >
                           <td className="py-2.5 px-3.5 whitespace-nowrap">
                             <input
                               type="text"
@@ -541,10 +558,10 @@ export default function SurveyBoard({ user, surveys = [] }) {
                               className="w-24 px-2.5 py-1 rounded-lg bg-slate-100 focus:bg-white border border-slate-300 focus:border-blue-600 text-xs font-extrabold text-[#0B1E3B] focus:outline-none"
                             />
                           </td>
-                          <td className="py-2.5 px-3.5 font-extrabold text-slate-900 whitespace-nowrap">
+                          <td className="py-2.5 px-3.5 font-extrabold text-[#0B1E3B] whitespace-nowrap">
                             {row.attendeeName}
                             {row.relation !== '본인' && (
-                              <span className="ml-1.5 text-[11px] font-semibold text-slate-400">
+                              <span className="ml-1.5 text-[11px] font-semibold text-slate-500">
                                 ({row.repName} 동반)
                               </span>
                             )}
@@ -553,8 +570,8 @@ export default function SurveyBoard({ user, surveys = [] }) {
                             <span
                               className={`inline-flex items-center justify-center whitespace-nowrap px-2.5 py-0.5 rounded-md text-[11px] font-extrabold ${
                                 row.relation === '본인'
-                                  ? 'bg-slate-200 text-[#0B1E3B]'
-                                  : 'bg-blue-100 text-blue-800'
+                                  ? 'bg-[#0B1E3B] text-white'
+                                  : 'bg-[#DBEAFE] text-[#1E3A8A] border border-[#93C5FD]'
                               }`}
                             >
                               {row.relation}
@@ -591,14 +608,19 @@ export default function SurveyBoard({ user, surveys = [] }) {
   // [뷰 B] 기본 화면: 설문조사 목록 및 새 설문 개설
   // ============================================================================
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-      {/* 상단 블루 헤더 */}
-      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="bg-[#DCE5F2] rounded-2xl border border-slate-300 shadow-[0_10px_28px_-8px_rgba(11,30,59,0.18)] overflow-hidden">
+      {/* 상단 다크 네이비 컨트롤 헤더 */}
+      <div className="p-5 bg-gradient-to-r from-[#0B1E3B] via-[#102A52] to-[#17376E] text-white border-b border-blue-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-extrabold text-[#0B1E3B]">
-            외부 링크형 설문조사 관리
-          </h3>
-          <p className="text-xs text-slate-600 mt-0.5">
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-extrabold text-white tracking-tight">
+              외부 링크형 설문조사 관리
+            </h3>
+            <span className="px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-extrabold text-sky-300">
+              총 {surveys.length}건
+            </span>
+          </div>
+          <p className="text-xs text-blue-200/80 mt-0.5">
             회식 메뉴 조사·행사 참석·의견 수렴용 설문 링크를 생성하고 모바일/PC 응답을 실시간 집계합니다.
           </p>
         </div>
@@ -606,121 +628,144 @@ export default function SurveyBoard({ user, surveys = [] }) {
         <button
           type="button"
           onClick={() => setIsCreateOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0 self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>새 설문 만들기</span>
         </button>
       </div>
 
-      {/* 설문 목록 */}
-      <div className="p-5 space-y-3 min-h-[360px]">
-        {surveys.length === 0 ? (
-          <div className="py-20 text-center px-4">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
-              <ClipboardCheck className="w-6 h-6" />
-            </div>
-            <p className="text-sm font-bold text-slate-700">생성된 설문조사가 없습니다.</p>
-            <p className="text-xs text-slate-400 mt-1">
-              우측 상단 [새 설문 만들기]를 눌러 문자·카톡으로 공유할 설문 링크를 발급해 보세요.
-            </p>
+      {/* 베젤 내부 및 설문 목록 카드 */}
+      <div className="p-3 sm:p-4">
+        <div className="bg-white rounded-xl border border-slate-400/80 shadow-sm overflow-hidden">
+          {/* 목록 서브 헤더 바 */}
+          <div className="px-4 py-2.5 bg-[#132C52] text-white border-b border-slate-400/80 flex items-center justify-between text-xs font-extrabold select-none">
+            <span>진행 상태 · 설문조사 제목</span>
+            <span className="hidden sm:inline text-blue-200">공유 · 집계 관리</span>
           </div>
-        ) : (
-          surveys.map((sv) => {
-            const isClosed = sv.status === 'CLOSED';
-            return (
-              <div
-                key={sv.id}
-                onClick={() => setActiveSurveyId(sv.id)}
-                className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-300/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group"
-              >
-                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+
+          {/* 설문 목록 바디 (슬레이트 바탕 + 하단 경계선 마감) */}
+          <div className="bg-slate-100/90 min-h-[360px]">
+            {surveys.length === 0 ? (
+              <div className="py-20 text-center px-4">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200/80 text-blue-500 flex items-center justify-center mx-auto mb-3">
+                  <ClipboardCheck className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-[#0B1E3B]">생성된 설문조사가 없습니다.</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  우측 상단 [새 설문 만들기]를 눌러 문자·카톡으로 공유할 설문 링크를 발급해 보세요.
+                </p>
+              </div>
+            ) : (
+              surveys.map((sv) => {
+                const isClosed = sv.status === 'CLOSED';
+                return (
+                  <div
+                    key={sv.id}
+                    onClick={() => setActiveSurveyId(sv.id)}
+                    className={`px-4 py-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-300/90 cursor-pointer group ${
                       isClosed
-                        ? 'bg-slate-300 text-slate-600'
-                        : 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-slate-100/80 hover:bg-slate-200/60'
+                        : 'bg-white hover:bg-blue-50/50'
                     }`}
                   >
-                    {isClosed ? '마감됨' : '진행중'}
-                  </span>
-
-                  {sv.allowCompanions && (
-                    <span className="px-2 py-0.5 rounded-md bg-white text-[#0B1E3B] text-[11px] font-extrabold">
-                      동반인 개별선택 지원
-                    </span>
-                  )}
-
-                  <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition truncate">
-                    {sv.title}
-                  </span>
-
-                  <span className="text-[11px] text-slate-500">
-                    · 문항 {(sv.questions || []).length}개
-                  </span>
-                </div>
-
-                <div
-                  className="flex items-center gap-2 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleCopyLink(sv.id)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-2xs transition cursor-pointer"
-                  >
-                    {copiedId === sv.id ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>복사됨</span>
-                      </>
-                    ) : (
-                      <>
-                        <Link2 className="w-3.5 h-3.5" />
-                        <span>링크 복사</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveSurveyId(sv.id)}
-                    className="px-3 py-1.5 rounded-xl bg-[#0B1E3B] hover:bg-blue-700 text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
-                  >
-                    집계 · 좌석배정
-                  </button>
-
-                  {confirmDeleteId === sv.id ? (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteSurvey(sv.id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold cursor-pointer"
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold shrink-0 ${
+                          isClosed
+                            ? 'bg-slate-200 text-slate-600 border border-slate-300'
+                            : 'bg-[#2563EB] text-white shadow-2xs'
+                        }`}
                       >
-                        삭제확정
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="px-2 py-1.5 rounded-lg bg-white text-slate-600 text-[11px] font-bold cursor-pointer"
+                        {!isClosed && <span className="w-1.5 h-1.5 rounded-full bg-sky-200" />}
+                        {isClosed ? '마감됨' : '진행중'}
+                      </span>
+
+                      {sv.allowCompanions && (
+                        <span className="px-2 py-0.5 rounded-md bg-[#DBEAFE] text-[#1E3A8A] border border-[#93C5FD] text-[11px] font-extrabold shrink-0">
+                          동반인 개별선택 지원
+                        </span>
+                      )}
+
+                      <span
+                        className={`text-sm font-extrabold transition truncate ${
+                          isClosed
+                            ? 'text-slate-500 group-hover:text-slate-800'
+                            : 'text-[#0B1E3B] group-hover:text-blue-700'
+                        }`}
                       >
-                        취소
-                      </button>
+                        {sv.title}
+                      </span>
+
+                      <span className="text-[11px] text-slate-500 font-semibold shrink-0">
+                        · 문항 {(sv.questions || []).length}개
+                      </span>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(sv.id)}
-                      className="p-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+
+                    <div
+                      className="flex items-center gap-1.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
+                      <button
+                        type="button"
+                        onClick={() => handleCopyLink(sv.id)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#2563EB] border border-slate-300 hover:border-[#2563EB] text-[#0B1E3B] hover:text-white text-xs font-extrabold transition cursor-pointer"
+                      >
+                        {copiedId === sv.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>복사됨</span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>링크 복사</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveSurveyId(sv.id)}
+                        className="px-3 py-1.5 rounded-lg bg-[#0B1E3B] hover:bg-[#1E3A8A] text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                      >
+                        집계 · 좌석배정
+                      </button>
+
+                      {confirmDeleteId === sv.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSurvey(sv.id)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold cursor-pointer"
+                          >
+                            삭제확정
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1.5 rounded-lg bg-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer"
+                          >
+                            취소
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(sv.id)}
+                          title="설문 삭제"
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-[#1E3A8A] border border-slate-300 hover:border-[#1E3A8A] text-slate-600 hover:text-white transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
       </div>
 
       {/* [모달] 새 범용 설문조사 개설 모달 */}
