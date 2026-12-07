@@ -84,6 +84,7 @@ export default function AttendanceBoard({
   const [isRevisionMode, setIsRevisionMode] = useState(false);
   const revisionInputRef = useRef(null);
   const [processing, setProcessing] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   // 등록된 데이터에서 선택 가능한 연월 목록 추출 (최신순)
   const availableMonths = Array.from(
@@ -229,17 +230,21 @@ export default function AttendanceBoard({
     }
   };
 
-  // 보고 내역 삭제 (MASTER 또는 아직 미확인 상태인 본인 지사 건)
-  const handleDelete = async (target) => {
+  // 보고 내역 삭제 모달 오픈 및 실행 (시스템 팝업 제거)
+  const handleDelete = (target) => {
+    if (!target) return;
     if (!isMaster && (target.branch !== user.branch || target.status === 'CONFIRMED')) {
       return;
     }
-    if (!window.confirm(`[${target.branch} - ${target.targetMonth}] 보고 내역을 삭제하시겠습니까?`)) {
-      return;
-    }
+    setDeleteTarget(target);
+  };
+
+  const executeDeleteReport = async () => {
+    if (!deleteTarget) return;
     try {
-      await deleteDoc(doc(db, 'hr_attendance_reports', target.id));
-      if (detailItem?.id === target.id) setDetailItem(null);
+      await deleteDoc(doc(db, 'hr_attendance_reports', deleteTarget.id));
+      if (detailItem?.id === deleteTarget.id) setDetailItem(null);
+      setDeleteTarget(null);
     } catch (err) {
       console.error(err);
     }
@@ -276,22 +281,27 @@ export default function AttendanceBoard({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-{/* 보드 상단 블루 헤더 */}
-      <div className="p-5 bg-gradient-to-r from-blue-50/90 via-blue-50/50 to-indigo-50/70 border-b border-blue-100 space-y-4">
+    <div className="bg-[#DCE5F2] rounded-2xl border border-slate-300 shadow-[0_10px_28px_-8px_rgba(11,30,59,0.18)] overflow-hidden">
+      {/* 상단 다크 네이비 컨트롤 헤더 */}
+      <div className="p-5 bg-gradient-to-r from-[#0B1E3B] via-[#102A52] to-[#17376E] text-white border-b border-blue-950 space-y-4">
         {/* 1단: 타이틀 & (MEMBER 전용) 근태 보고서 등록 버튼 */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-extrabold text-[#0B1E3B] flex items-center gap-2">
-              {isHistoryMode
-                ? isMaster
-                  ? '전 사업장 정기 근태 보고 완료 내역'
-                  : `${user.branch} 근태 보고 완료 내역`
-                : isMaster
-                ? '사업장 월별 연차 · 근태 보고서 접수 확인'
-                : `${user.branch} 월별 연차 · 근태 보고서 등록`}
-            </h3>
-            <p className="text-xs text-slate-600 mt-0.5">
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-extrabold text-white tracking-tight">
+                {isHistoryMode
+                  ? isMaster
+                    ? '전 사업장 정기 근태 보고 완료 내역'
+                    : `${user.branch} 근태 보고 완료 내역`
+                  : isMaster
+                  ? '사업장 월별 연차 · 근태 보고서 접수 확인'
+                  : `${user.branch} 월별 연차 · 근태 보고서 등록`}
+              </h3>
+              <span className="px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-extrabold text-sky-300">
+                총 {visibleReports.length}건
+              </span>
+            </div>
+            <p className="text-xs text-blue-200/80 mt-0.5">
               {isMaster
                 ? '매월 각 사업장에서 등록한 연차 보고서 및 근태 보고서를 다운로드하여 검토·확인합니다.'
                 : '매월 정기 연차 보고서와 근태 보고서를 본사에 제출합니다. (타 사업장 내역은 비공개됩니다)'}
@@ -309,7 +319,7 @@ export default function AttendanceBoard({
                 setMemo('');
                 setIsUploadOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0 self-start sm:self-auto"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-white text-xs font-extrabold shadow-sm transition cursor-pointer shrink-0 self-start sm:self-auto"
             >
               <FileUp className="w-4 h-4" />
               <span>근태 보고서 등록</span>
@@ -321,7 +331,7 @@ export default function AttendanceBoard({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-0.5">
           {/* 좌측: MASTER는 사업장 선택 탭, MEMBER는 소속 사업장 고정 배지 */}
           {isMaster ? (
-            <div className="flex flex-wrap bg-blue-950/10 p-1 rounded-xl text-xs font-bold w-fit gap-1">
+            <div className="flex flex-wrap bg-[#071429]/80 border border-white/10 p-1 rounded-xl text-xs font-bold w-fit gap-1">
               {['ALL', ...BRANCH_LIST].map((b) => (
                 <button
                   key={b}
@@ -329,8 +339,8 @@ export default function AttendanceBoard({
                   onClick={() => setBranchFilter(b)}
                   className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                     branchFilter === b
-                      ? 'bg-white text-[#0B1E3B] shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-[#0B1E3B] shadow-xs font-extrabold'
+                      : 'text-blue-200/80 hover:text-white'
                   }`}
                 >
                   {b === 'ALL' ? '전체 사업장' : b}
@@ -338,22 +348,22 @@ export default function AttendanceBoard({
               ))}
             </div>
           ) : (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/80 border border-blue-200/80 text-xs font-extrabold text-[#0B1E3B] w-fit">
-              <Building2 className="w-3.5 h-3.5 text-blue-600" />
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold text-white w-fit">
+              <Building2 className="w-3.5 h-3.5 text-sky-300" />
               <span>{user.branch} 전용 내역</span>
             </div>
           )}
 
           {/* 우측: 월 셀렉터 + 검색창 나란히 정렬 (높이 h-9 통일) */}
           <div className="flex items-center gap-2 self-end lg:self-auto w-full sm:w-auto justify-end">
-           <div ref={monthDropdownRef} className="relative shrink-0">
+            <div ref={monthDropdownRef} className="relative shrink-0">
               <button
                 type="button"
                 onClick={() => setIsMonthMenuOpen((prev) => !prev)}
-                className={`h-9 pl-3 pr-3 bg-white border rounded-xl text-xs font-extrabold text-[#0B1E3B] shadow-sm flex items-center gap-2.5 transition cursor-pointer ${
+                className={`h-9 pl-3 pr-3 bg-white border rounded-xl text-xs font-extrabold text-[#0B1E3B] shadow-xs flex items-center gap-2.5 transition cursor-pointer ${
                   isMonthMenuOpen
-                    ? 'border-blue-600 ring-2 ring-blue-600/20'
-                    : 'border-blue-200/90 hover:border-blue-400'
+                    ? 'border-sky-400 ring-2 ring-sky-400/40'
+                    : 'border-white/20 hover:border-sky-300'
                 }`}
               >
                 <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -367,9 +377,9 @@ export default function AttendanceBoard({
                 />
               </button>
 
-            {/* 커스텀 드롭다운 팝오버 메뉴 */}
+              {/* 커스텀 드롭다운 팝오버 메뉴 */}
               {isMonthMenuOpen && (
-                <div className="custom-scrollbar absolute right-0 mt-1.5 w-36 bg-white border border-slate-200 rounded-xl shadow-lg p-1 max-h-52 overflow-y-auto z-30">
+                <div className="custom-scrollbar absolute right-0 mt-1.5 w-36 bg-white border border-slate-300 rounded-xl shadow-lg p-1 max-h-52 overflow-y-auto z-30">
                   {['ALL', ...availableMonths].map((ym) => {
                     const isSelected = monthFilter === ym;
                     return (
@@ -401,113 +411,146 @@ export default function AttendanceBoard({
                 value={searchKeyword}
                 onChange={(e) => setSearchKeyword(e.target.value)}
                 placeholder="담당자 · 연월 검색"
-                className="h-9 w-full pl-8 pr-3 text-xs bg-white border border-blue-200/90 rounded-xl font-medium text-slate-900 placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="h-9 w-full pl-8 pr-3 text-xs bg-white border border-white/20 rounded-xl font-semibold text-slate-900 placeholder:text-slate-400 placeholder:font-normal shadow-xs focus:outline-none focus:ring-2 focus:ring-sky-400"
               />
-              <Search className="w-3.5 h-3.5 text-blue-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-blue-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
         </div>
       </div>
-      
-      {/* 보고 내역 리스트 (무테두리 진한 회색 카드 통일) */}
-      <div className="p-5 space-y-3 min-h-[360px]">
-        {visibleReports.length === 0 ? (
-          <div className="py-20 text-center px-4">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
-              <CalendarCheck2 className="w-6 h-6" />
-            </div>
-            <p className="text-sm font-bold text-slate-700">
-              {isHistoryMode
-                ? '확인 완료된 근태 보고 내역이 없습니다.'
-                : '접수된 월별 근태 · 연차 보고서가 없습니다.'}
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              {isMaster
-                ? '사업장에서 월별 보고서를 업로드하면 실시간으로 이곳에 표시됩니다.'
-                : '우측 상단 [근태 보고서 등록] 버튼을 눌러 이번 달 연차·근태 보고서를 제출해 보세요.'}
-            </p>
+
+      {/* 베젤 내부 및 목록 카드 영역 */}
+      <div className="p-3 sm:p-4">
+        <div className="bg-white rounded-xl border border-slate-400/80 shadow-sm overflow-hidden">
+          {/* 목록 서브 헤더 바 */}
+          <div className="px-4 py-2.5 bg-[#132C52] text-white border-b border-slate-400/80 flex items-center justify-between text-xs font-extrabold select-none">
+            <span>확인 상태 · 정기 근태 보고 내역</span>
+            <span className="hidden sm:inline text-blue-200">검토 · 관리</span>
           </div>
-        ) : (
-          visibleReports.map((item) => (
-            <div
-              key={item.id}
-              onClick={() => {
-                setDetailItem(item);
-                setMasterComment(item.masterComment || '');
-              }}
-              className="p-4 rounded-xl bg-slate-200/75 hover:bg-slate-300/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group"
-            >
-             {/* 좌측 요약 정보 (심플 구성) */}
-              <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                {item.status === 'PENDING' && (
-                  <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-amber-100 text-amber-800">
-                    확인대기
-                  </span>
-                )}
-                {item.status === 'CONFIRMED' && (
-                  <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-emerald-100 text-emerald-800">
-                    확인완료
-                  </span>
-                )}
-                {item.status === 'REVISION' && (
-                  <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-100 text-rose-700">
-                    보완요청
-                  </span>
-                )}
 
-                <span className="text-xs font-bold text-[#0B1E3B] bg-white px-2 py-0.5 rounded-md">
-                  {item.branch}
-                </span>
-
-                <span className="text-sm font-extrabold text-slate-900 group-hover:text-blue-800 transition">
-                  {formatMonthLabel(item.targetMonth)} 근태 · 연차 정기보고
-                </span>
-
-                <span className="text-[11px] text-slate-500">
-                  · {item.submitterName} ({formatDate(item.createdAtClient)})
-                </span>
+          {/* 보고 내역 리스트 바디 (슬레이트 바탕 + 항목 하단 경계선으로 빈 여백 구분) */}
+          <div className="bg-slate-100/90 min-h-[360px]">
+            {visibleReports.length === 0 ? (
+              <div className="py-20 text-center px-4">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200/80 text-blue-500 flex items-center justify-center mx-auto mb-3">
+                  <CalendarCheck2 className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-[#0B1E3B]">
+                  {isHistoryMode
+                    ? '확인 완료된 근태 보고 내역이 없습니다.'
+                    : '접수된 월별 근태 · 연차 보고서가 없습니다.'}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  {isMaster
+                    ? '사업장에서 월별 보고서를 업로드하면 실시간으로 이곳에 표시됩니다.'
+                    : '우측 상단 [근태 보고서 등록] 버튼을 눌러 이번 달 연차·근태 보고서를 제출해 보세요.'}
+                </p>
               </div>
+            ) : (
+              visibleReports.map((item) => {
+                const isRevision = item.status === 'REVISION';
+                const isPending = item.status === 'PENDING';
 
-              {/* 우측 열람 및 삭제 버튼 */}
-              <div
-                className="flex items-center gap-2 shrink-0"
-                onClick={(e) => e.stopPropagation()}
-              >
-                 {!isMaster && item.status === 'REVISION' ? (
-                  <button
-                    type="button"
-                    onClick={() => openResubmitModal(item)}
-                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
-                  >
-                    보완 재제출
-                  </button>
-                ) : (
-                  <button
-                    type="button"
+                return (
+                  <div
+                    key={item.id}
                     onClick={() => {
                       setDetailItem(item);
                       setMasterComment(item.masterComment || '');
+                      setIsRevisionMode(false);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-600 hover:text-white text-[#0B1E3B] text-xs font-extrabold shadow-sm transition cursor-pointer"
+                    className={`px-4 py-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-300/90 cursor-pointer group ${
+                      isRevision
+                        ? 'bg-rose-50/60 hover:bg-rose-100/60'
+                        : isPending
+                        ? 'bg-white hover:bg-blue-50/50'
+                        : 'bg-slate-50/90 hover:bg-blue-50/40'
+                    }`}
                   >
-                    {isMaster && item.status === 'PENDING' ? '다운로드 · 확인' : '상세 열람'}
-                  </button>
-                )}
+                    {/* 좌측 요약 정보 (블루 톤온톤 + 보완요청만 핑크 경고 포인트) */}
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      {item.status === 'PENDING' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#2563EB] text-white shadow-2xs shrink-0">
+                          <Clock className="w-3 h-3 text-sky-200" /> 확인대기
+                        </span>
+                      )}
+                      {item.status === 'CONFIRMED' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#DBEAFE] text-[#1E3A8A] border border-[#93C5FD] shrink-0">
+                          <CheckCircle2 className="w-3 h-3" /> 확인완료
+                        </span>
+                      )}
+                      {item.status === 'REVISION' && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-600 text-white shadow-2xs shrink-0">
+                          <AlertCircle className="w-3 h-3" /> 보완요청
+                        </span>
+                      )}
 
-                {(isMaster || item.status !== 'CONFIRMED') && (
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(item)}
-                    title="보고 내역 삭제"
-                    className="p-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))
-        )}
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0B1E3B] bg-slate-100 border border-slate-300 px-2 py-0.5 rounded-md shrink-0">
+                        <Building2 className="w-3 h-3 text-blue-600" />
+                        {item.branch}
+                      </span>
+
+                      <span className="text-sm font-extrabold text-[#0B1E3B] group-hover:text-blue-700 transition truncate">
+                        {formatMonthLabel(item.targetMonth)} 근태 · 연차 정기보고
+                      </span>
+
+                      {(item.annualFileDataUrl || item.attendanceFileDataUrl) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-[#1E3A8A] text-[10px] font-extrabold shrink-0">
+                          <Paperclip className="w-3 h-3" />
+                          {Number(Boolean(item.annualFileDataUrl)) +
+                            Number(Boolean(item.attendanceFileDataUrl))}
+                        </span>
+                      )}
+
+                      <span className="text-[11px] text-slate-500 font-semibold ml-0.5 shrink-0">
+                        · {item.submitterName} ({formatDate(item.createdAtClient)})
+                      </span>
+                    </div>
+
+                    {/* 우측 열람 및 삭제 버튼 */}
+                    <div
+                      className="flex items-center gap-1.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {!isMaster && item.status === 'REVISION' ? (
+                        <button
+                          type="button"
+                          onClick={() => openResubmitModal(item)}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                        >
+                          보완 재제출
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailItem(item);
+                            setMasterComment(item.masterComment || '');
+                            setIsRevisionMode(false);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#0B1E3B] border border-slate-300 hover:border-[#0B1E3B] text-[#0B1E3B] hover:text-white text-xs font-extrabold transition cursor-pointer"
+                        >
+                          {isMaster && item.status === 'PENDING' ? '다운로드 · 확인' : '상세 열람'}
+                        </button>
+                      )}
+
+                      {(isMaster || item.status !== 'CONFIRMED') && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item)}
+                          title="보고 내역 삭제"
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-[#1E3A8A] border border-slate-300 hover:border-[#1E3A8A] text-slate-600 hover:text-white transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
       </div>
 
       {/* [모달 1] MEMBER 월별 연차 · 근태 보고서 업로드 모달 */}
@@ -813,7 +856,7 @@ export default function AttendanceBoard({
                 {/* 근태 보고서 다운로드 */}
                 <div className="bg-white border border-slate-300 rounded-xl p-3 shadow-sm flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <span className="block text-[10px] font-extrabold text-indigo-700">
+                    <span className="block text-[10px] font-extrabold text-[#1E40AF]">
                       근태 보고서
                     </span>
                     <strong className="text-xs font-extrabold text-slate-900 truncate block mt-0.5">
@@ -827,7 +870,7 @@ export default function AttendanceBoard({
                         detailItem.attendanceFileName ||
                         `${detailItem.branch}_${detailItem.targetMonth}_근태보고서`
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B1E3B] hover:bg-[#1E3A8A] text-white text-xs font-extrabold shadow-sm transition shrink-0"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>다운로드</span>
@@ -930,7 +973,7 @@ export default function AttendanceBoard({
                       onClick={() => handleConfirmReport(detailItem)}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#15325E] text-white text-xs font-extrabold shadow-sm transition cursor-pointer disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-sky-300" />
                       <span>확인 완료 처리</span>
                     </button>
                     <button
@@ -946,7 +989,7 @@ export default function AttendanceBoard({
                       }}
                       className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-600 text-slate-700 text-xs font-bold transition cursor-pointer"
                     >
-                    보완 요청
+                      보완 요청
                     </button>
                   </div>
                 )
@@ -973,6 +1016,61 @@ export default function AttendanceBoard({
               >
                 닫기
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* [모달 3] 시스템 팝업 대체용 커스텀 보고 내역 삭제 확인 모달 */}
+      {deleteTarget && (
+        <div
+          onClick={() => setDeleteTarget(null)}
+          className="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#0B1E3B] w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden border border-white/10"
+          >
+            <div className="px-5 py-4 text-white flex items-center justify-between">
+              <h4 className="text-sm font-extrabold flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-sky-300" />
+                근태 보고 내역 삭제
+              </h4>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="text-blue-200 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-100 p-5 space-y-4">
+              <div className="p-3.5 rounded-xl bg-white border border-slate-300 space-y-1.5">
+                <p className="text-xs font-extrabold text-[#0B1E3B]">
+                  [{deleteTarget.branch}] {formatMonthLabel(deleteTarget.targetMonth)} 정기보고
+                </p>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  해당 월의 연차 · 근태 보고 내역을 삭제하시겠습니까? 삭제 후에는 첨부 파일을 복구할 수 없습니다.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  onClick={executeDeleteReport}
+                  className="px-4 py-2 rounded-xl bg-[#0B1E3B] hover:bg-[#1E3A8A] text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                >
+                  삭제하기
+                </button>
+              </div>
             </div>
           </div>
         </div>
