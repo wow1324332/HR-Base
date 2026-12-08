@@ -309,7 +309,7 @@ export default function App() {
 
           <main
             onScroll={(e) => setIsBoardScrolled(e.currentTarget.scrollTop > 4)}
-            className="relative z-[1] custom-scrollbar flex-1 min-h-0 w-full overflow-y-auto"
+            className="custom-scrollbar flex-1 min-h-0 w-full overflow-y-auto"
           >
             <div className="max-w-7xl w-full mx-auto px-6 pt-6 pb-10 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
               {/* 선택된 사이드바 메뉴에 따른 화면 전환 (대시보드 8칸 / 외 모든 메뉴 12칸 풀와이드) */}
