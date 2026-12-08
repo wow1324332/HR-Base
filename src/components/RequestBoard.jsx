@@ -1309,8 +1309,8 @@ export default function RequestBoard({
       {/* [모달 2] MASTER 문서 파일 등록 및 처리 완료 모달 */}
       {selectedReq && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]">
+            <div className="bg-[#0B1E3B] text-white px-5 py-4 flex items-center justify-between shrink-0">
               <h4 className="text-sm font-extrabold flex items-center gap-2">
                 <UploadCloud className="w-4 h-4 text-blue-400" />
                 {selectedReq.docType === DOC_CATEGORIES[0]
@@ -1326,7 +1326,7 @@ export default function RequestBoard({
               </button>
             </div>
 
-            <form onSubmit={handleMasterIssue} className="p-5 space-y-4">
+              <form onSubmit={handleMasterIssue} className="custom-scrollbar p-5 space-y-4 overflow-y-auto">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
                 <p className="font-extrabold text-[#0B1E3B] text-sm">
                   [{selectedReq.docType}] {selectedReq.targetName} ({selectedReq.targetEmpNo})
@@ -1477,7 +1477,7 @@ export default function RequestBoard({
             </div>
 
             {/* 모달 본문 (고대비 슬레이트 베이스) */}
-            <div className="bg-slate-100 p-5 space-y-4 overflow-y-auto text-xs">
+            <div className="custom-scrollbar flex-1 bg-slate-100 p-5 space-y-4 overflow-y-auto text-xs">
               {/* 상단 상태 & 문서 요약 카드 */}
               <div className="p-3.5 rounded-xl bg-white border border-slate-300 shadow-sm flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
