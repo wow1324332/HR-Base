@@ -118,7 +118,7 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`h-full overflow-hidden bg-[#0B1E3B] text-white flex flex-col justify-between border-r border-blue-900/60 transition-all duration-300 shrink-0 select-none ${
+      className={`relative z-30 h-full overflow-hidden rounded-r-2xl bg-[#0B1E3B] text-white flex flex-col justify-between border-r border-white/10 shadow-[8px_0_26px_-4px_rgba(11,30,59,0.32)] transition-all duration-300 shrink-0 select-none ${
         isCollapsed ? 'w-20' : 'w-60'
       }`}
     >
