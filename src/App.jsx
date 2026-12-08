@@ -253,7 +253,13 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen overflow-hidden bg-[#F4F7FB] text-slate-900 flex">
+    <div
+      className="h-screen overflow-hidden bg-[#E8F0FE] bg-cover bg-no-repeat bg-fixed text-slate-900 flex"
+      style={{
+        backgroundImage: "url('/app-bg.webp')",
+        backgroundPosition: 'right bottom',
+      }}
+    >
       {/* 좌측 폴딩 사이드바 */}
       <Sidebar
         user={user}
@@ -268,11 +274,11 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* 우측 메인 컨텐츠 컬럼 (상단 헤더 고정 + 하단 영역 분리) */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-      {/* 상단 슬림 페이지 헤더 (스크롤 시 자연스러운 깊이감 그림자 전환) */}
+      {/* 우측 메인 컨텐츠 컬럼 (-ml-5로 사이드바 라운딩 모서리 뒤쪽까지 빈틈없이 채움) */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden -ml-5">
+        {/* 상단 슬림 페이지 헤더 (pl-11로 좌측 밀림 보정하여 기존 여백 그대로 유지) */}
         <header
-          className={`h-20 shrink-0 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 px-6 flex items-center justify-between z-20 transition-shadow duration-200 ${
+          className={`h-20 shrink-0 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 pl-11 pr-6 flex items-center justify-between z-20 transition-shadow duration-200 ${
             isBoardScrolled
               ? 'shadow-[0_8px_20px_-8px_rgba(11,30,59,0.15)]'
               : 'shadow-xs'
@@ -289,14 +295,8 @@ export default function App() {
           </div>
         </header>
 
-        {/* 본문 스크롤 래퍼 (우측 메인 영역 전용 고정 배경 + 우측 끝 스크롤바 보존) */}
-        <div
-          className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#F4F7FB] bg-cover bg-no-repeat bg-fixed"
-          style={{
-            backgroundImage: "url('/app-bg.webp')",
-            backgroundPosition: 'right bottom',
-          }}
-        >
+        {/* 본문 스크롤 래퍼 (투명 처리하여 뒤쪽 고정 배경이 라운딩 틈새까지 자연스럽게 이어짐 + pl-5 보정) */}
+        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden pl-5">
 
           {/* 스크롤 내릴 때만 헤더 바로 아래에 얇게 켜지는 마이크로 블러 페이드 */}
           <div
