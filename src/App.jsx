@@ -289,18 +289,27 @@ export default function App() {
           </div>
         </header>
 
-        {/* 본문 스크롤 래퍼 (커스텀 스크롤바를 화면 우측 끝에 배치) */}
-        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+        {/* 본문 스크롤 래퍼 (우측 메인 영역 전용 고정 배경 + 우측 끝 스크롤바 보존) */}
+        <div
+          className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#F4F7FB] bg-cover bg-no-repeat bg-fixed"
+          style={{
+            backgroundImage: "url('/app-bg.webp')",
+            backgroundPosition: 'right bottom',
+          }}
+        >
+          {/* 배경과 기능 카드 사이의 가독성 밸런스를 잡아주는 얇은 반투명 베일 (필요 없으면 이 줄 삭제 가능) */}
+          <div className="pointer-events-none absolute inset-0 bg-white/15 z-0" />
+
           {/* 스크롤 내릴 때만 헤더 바로 아래에 얇게 켜지는 마이크로 블러 페이드 */}
           <div
-            className={`pointer-events-none absolute top-0 left-0 right-3 h-4 bg-gradient-to-b from-[#F4F7FB]/85 via-[#F4F7FB]/30 to-transparent backdrop-blur-[1.5px] z-10 transition-opacity duration-200 ${
+            className={`pointer-events-none absolute top-0 left-0 right-3 h-4 bg-gradient-to-b from-[#EBF2FC]/90 via-[#EBF2FC]/35 to-transparent backdrop-blur-[1.5px] z-10 transition-opacity duration-200 ${
               isBoardScrolled ? 'opacity-100' : 'opacity-0'
             }`}
           />
 
           <main
             onScroll={(e) => setIsBoardScrolled(e.currentTarget.scrollTop > 4)}
-            className="custom-scrollbar flex-1 min-h-0 w-full overflow-y-auto"
+            className="relative z-[1] custom-scrollbar flex-1 min-h-0 w-full overflow-y-auto"
           >
             <div className="max-w-7xl w-full mx-auto px-6 pt-6 pb-10 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
               {/* 선택된 사이드바 메뉴에 따른 화면 전환 (대시보드 8칸 / 외 모든 메뉴 12칸 풀와이드) */}
