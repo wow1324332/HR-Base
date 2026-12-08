@@ -620,8 +620,8 @@ import { ROLES } from '../constants';
 
                 {/* 첨부 파일 다운로드 영역 */}
                 {detailNotice.attachments?.length > 0 && (
-                  <div className="pt-3 border-t border -slate-200 space-y-2">
-                    <p className="text-[11px] font-extrabold text-[#0B1E3B] flex items-center gap-1">
+                  <div className="mt-2 p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2.5">
+                    <p className="text-[11px] font-extrabold text-[#0B1E3B] flex items-center gap-1.5">
                       <Paperclip className="w-3.5 h-3.5 text-blue-600" />
                       첨부파일 ({detailNotice.attachments.length})
                     </p>
