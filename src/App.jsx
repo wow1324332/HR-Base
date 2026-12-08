@@ -25,9 +25,11 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isBoardScrolled, setIsBoardScrolled] = useState(false);
   const [isAiFloatingOpen, setIsAiFloatingOpen] = useState(false);
+  const [enableAiAnim, setEnableAiAnim] = useState(false);
 
   useEffect(() => {
     setIsBoardScrolled(false);
+    setEnableAiAnim(false);
     setIsAiFloatingOpen(false);
   }, [activeMenu]);
 
@@ -392,15 +394,19 @@ export default function App() {
             )}
           </section>
 
-              {/* AI 업무 비서: 대시보드에서는 우측 4칸 고정, 타 메뉴에서는 플로팅 팝업 전환 */}
+              {/* AI 업무 비서: 대시보드에서는 우측 4칸 고정, 타 메뉴에서는 잔상 없이 플로팅 전환 */}
               <aside
                 className={
                   activeMenu === 'dashboard'
-                    ? 'xl:col-span-4 pb-20 xl:pb-0 xl:sticky xl:top-6'
-                    : `fixed bottom-[152px] right-6 z-40 w-[calc(100vw-3rem)] sm:w-[390px] h-[520px] max-h-[calc(100vh-11.5rem)] origin-bottom-right transition-all duration-200 ${
+                    ? 'xl:col-span-4 pb-20 xl:pb-0 xl:sticky xl:top-6 animate-[fadeIn_0.22s_ease-out]'
+                    : `fixed bottom-[152px] right-6 z-40 w-[calc(100vw-3rem)] sm:w-[390px] h-[520px] max-h-[calc(100vh-11.5rem)] origin-bottom-right ${
+                        enableAiAnim
+                          ? 'transition-[opacity,transform] duration-200 ease-out'
+                          : 'transition-none'
+                      } ${
                         isAiFloatingOpen
                           ? 'opacity-100 scale-100 translate-y-0 shadow-2xl'
-                          : 'opacity-0 scale-95 translate-y-3 pointer-events-none'
+                          : 'opacity-0 scale-95 translate-y-3 pointer-events-none invisible'
                       }`
                 }
               >
@@ -415,7 +421,10 @@ export default function App() {
                   {activeMenu !== 'dashboard' && isAiFloatingOpen && (
                     <button
                       type="button"
-                      onClick={() => setIsAiFloatingOpen(false)}
+                      onClick={() => {
+                        setEnableAiAnim(true);
+                        setIsAiFloatingOpen(false);
+                      }}
                       title="AI 비서 접기"
                       className="absolute -top-2.5 -right-2.5 z-20 w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-white border-2 border-white shadow-md flex items-center justify-center transition cursor-pointer"
                     >
@@ -444,30 +453,35 @@ export default function App() {
         </div>
       </div>
 
-      {/* 대시보드 외 메뉴 전용: 메신저 플로팅 바로 위에 위치하는 Ramos AI 플로팅 토글 버튼 */}
-      {activeMenu !== 'dashboard' && (
-        <button
-          type="button"
-          onClick={() => setIsAiFloatingOpen((prev) => !prev)}
-          className={`fixed bottom-[92px] right-6 z-40 h-12 px-4 rounded-full font-extrabold text-xs flex items-center gap-2 transition-all duration-200 cursor-pointer ${
-            isAiFloatingOpen
-              ? 'bg-blue-600 hover:bg-blue-700 text-white ring-4 ring-blue-600/20 shadow-lg'
-              : 'bg-[#0B1E3B] hover:bg-[#15325E] text-white border border-blue-400/30 shadow-[0_8px_24px_rgba(11,30,59,0.32)]'
-          }`}
-        >
-          {isAiFloatingOpen ? (
-            <>
-              <X className="w-4 h-4 text-blue-200" />
-              <span>AI 비서 접기</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-4 h-4 text-sky-400" />
-              <span>Ramos AI</span>
-            </>
-          )}
-        </button>
-      )}
+      {/* 대시보드 외 메뉴 전용: 메신저 플로팅 바로 위에 부드럽게 떠오르는 Ramos AI 토글 버튼 */}
+      <button
+        type="button"
+        onClick={() => {
+          setEnableAiAnim(true);
+          setIsAiFloatingOpen((prev) => !prev);
+        }}
+        className={`fixed bottom-[92px] right-6 z-40 h-12 px-4 rounded-full font-extrabold text-xs flex items-center gap-2 transition-all duration-250 ease-out cursor-pointer ${
+          activeMenu === 'dashboard'
+            ? 'opacity-0 translate-y-3 scale-90 pointer-events-none'
+            : 'opacity-100 translate-y-0 scale-100'
+        } ${
+          isAiFloatingOpen
+            ? 'bg-blue-600 hover:bg-blue-700 text-white ring-4 ring-blue-600/20 shadow-lg'
+            : 'bg-[#0B1E3B] hover:bg-[#15325E] text-white border border-blue-400/30 shadow-[0_8px_24px_rgba(11,30,59,0.32)]'
+        }`}
+      >
+        {isAiFloatingOpen ? (
+          <>
+            <X className="w-4 h-4 text-blue-200" />
+            <span>AI 비서 접기</span>
+          </>
+        ) : (
+          <>
+            <Sparkles className="w-4 h-4 text-sky-400" />
+            <span>Ramos AI</span>
+          </>
+        )}
+      </button>
 
       {/* 우측 하단 실시간 플로팅 메신저 (MASTER ↔ MEMBER 1:1 및 단체 초대) */}
       <FloatingMessenger user={user} memberUsers={memberUsers} />
