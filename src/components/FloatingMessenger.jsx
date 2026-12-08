@@ -7,6 +7,8 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  getDocs,
+  writeBatch,
   onSnapshot,
   query,
   orderBy,
@@ -45,6 +47,8 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
   const [selectedMembers, setSelectedMembers] = useState([]);
   const [groupTitle, setGroupTitle] = useState('');
   const [branchFilter, setBranchFilter] = useState('ALL');
+  const [deleteTargetRoom, setDeleteTargetRoom] = useState(null);
+  const [deletingRoom, setDeletingRoom] = useState(false);
 
   const bottomRef = useRef(null);
 
@@ -273,15 +277,38 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
     }
   };
 
-  // [MASTER 전용] 채팅방 삭제
-  const handleDeleteRoom = async (room) => {
-    if (!window.confirm(`[${getRoomDisplayName(room)}] 대화방을 삭제하시겠습니까?`)) return;
+  // [MASTER 전용] 채팅방 삭제 확인 모달 열기
+  const handleDeleteRoom = (room) => {
+    if (!isMaster || !room) return;
+    setDeleteTargetRoom(room);
+  };
+
+  // [MASTER 전용] 하위 messages 컬렉션까지 완전히 일괄 삭제 실행
+  const executeDeleteRoom = async () => {
+    if (!deleteTargetRoom || deletingRoom) return;
+    setDeletingRoom(true);
     try {
-      await deleteDoc(doc(db, 'hr_chat_rooms', room.id));
+      const roomId = deleteTargetRoom.id;
+      const msgSnap = await getDocs(
+        collection(db, 'hr_chat_rooms', roomId, 'messages')
+      );
+
+      // Firestore batch 한도(500건) 대응 분할 삭제
+      const docs = msgSnap.docs;
+      for (let i = 0; i < docs.length; i += 450) {
+        const batch = writeBatch(db);
+        docs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+
+      await deleteDoc(doc(db, 'hr_chat_rooms', roomId));
+      setDeleteTargetRoom(null);
       setActiveRoomId(null);
       setView('LIST');
     } catch (err) {
-      console.error(err);
+      console.error('대화방 삭제 오류:', err);
+    } finally {
+      setDeletingRoom(false);
     }
   };
 
@@ -297,7 +324,7 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
     <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end select-none">
       {/* 펼쳐진 메신저 창 */}
       {isOpen && (
-        <div className="mb-3 w-[360px] sm:w-[390px] h-[540px] bg-[#0B1E3B] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+        <div className="relative mb-3 w-[360px] sm:w-[390px] h-[540px] bg-[#0B1E3B] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
           {/* 상단 다크 네이비 헤더 */}
           <div className="bg-[#0B1E3B] text-white px-4 py-3.5 flex items-center justify-between shrink-0 border-b border-white/10">
             <div className="flex items-center gap-2 min-w-0">
@@ -624,6 +651,64 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
                   <Send className="w-4 h-4" />
                 </button>
               </form>
+            </div>
+          )}
+
+          {/* 메신저 내부 커스텀 대화방 삭제 확인 모달 */}
+          {deleteTargetRoom && (
+            <div
+              onClick={() => !deletingRoom && setDeleteTargetRoom(null)}
+              className="absolute inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-5"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full bg-[#0B1E3B] rounded-2xl shadow-2xl border border-white/15 overflow-hidden"
+              >
+                <div className="px-4 py-3 text-white flex items-center justify-between border-b border-white/10">
+                  <h5 className="text-xs font-extrabold flex items-center gap-1.5">
+                    <Trash2 className="w-3.5 h-3.5 text-sky-300" />
+                    대화방 및 기록 삭제
+                  </h5>
+                  <button
+                    type="button"
+                    disabled={deletingRoom}
+                    onClick={() => setDeleteTargetRoom(null)}
+                    className="text-blue-200 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="bg-slate-100 p-4 space-y-3.5">
+                  <div className="p-3 rounded-xl bg-white border border-slate-300 space-y-1">
+                    <p className="text-xs font-extrabold text-[#0B1E3B] truncate">
+                      {getRoomDisplayName(deleteTargetRoom)}
+                    </p>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      대화방과 이전 대화 내용이 모두 영구 삭제됩니다. 계속하시겠습니까?
+                    </p>
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={deletingRoom}
+                      onClick={() => setDeleteTargetRoom(null)}
+                      className="px-3.5 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingRoom}
+                      onClick={executeDeleteRoom}
+                      className="px-3.5 py-1.5 rounded-xl bg-[#0B1E3B] hover:bg-[#1E3A8A] text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-50"
+                    >
+                      {deletingRoom ? '삭제 중...' : '완전 삭제'}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>
