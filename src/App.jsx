@@ -297,8 +297,6 @@ export default function App() {
             backgroundPosition: 'right bottom',
           }}
         >
-          {/* 배경 흐림 및 화이트 톤 농도 조절 레이어 */}
-          <div className="pointer-events-none absolute inset-0 bg-white/45 backdrop-blur-[2px] z-0" />
 
           {/* 스크롤 내릴 때만 헤더 바로 아래에 얇게 켜지는 마이크로 블러 페이드 */}
           <div
