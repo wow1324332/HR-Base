@@ -298,7 +298,7 @@ export default function App() {
           }}
         >
           {/* 배경과 기능 카드 사이의 가독성 밸런스를 잡아주는 얇은 반투명 베일 (필요 없으면 이 줄 삭제 가능) */}
-          <div className="pointer-events-none absolute inset-0 bg-white/15 z-0" />
+          <div className="pointer-events-none absolute inset-0 bg-white/30 z-0" />
 
           {/* 스크롤 내릴 때만 헤더 바로 아래에 얇게 켜지는 마이크로 블러 페이드 */}
           <div
