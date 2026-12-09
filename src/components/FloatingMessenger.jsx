@@ -25,9 +25,16 @@ import {
   Check,
   Building2,
   Trash2,
+  Paperclip,
+  FileText,
+  Download,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
+import { uploadFileToStorage } from '../utils/storageUpload';
 import { ROLES, BRANCH_LIST } from '../constants';
+
+const CHAT_FILE_ACCEPT =
+  'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.csv,.hwp,.hwpx,.ppt,.pptx,.txt,.zip';
 
 export default function FloatingMessenger({ user, memberUsers = [] }) {
   const isMaster = user.role === ROLES.MASTER;
@@ -41,6 +48,7 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
   const [activeRoomId, setActiveRoomId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [msgText, setMsgText] = useState('');
+  const [pendingFile, setPendingFile] = useState(null); // { name, rawFile, isImage }
   const [sending, setSending] = useState(false);
 
   // [MASTER 전용] 새 대화 / 단체 채팅 초대 상태
@@ -51,6 +59,7 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
   const [deletingRoom, setDeletingRoom] = useState(false);
 
   const bottomRef = useRef(null);
+  const chatFileInputRef = useRef(null);
 
   // 승인 완료된(APPROVED) 정식 지사 회원 목록만 추출
   const approvedMembers = memberUsers.filter((m) => m.status === 'APPROVED');
@@ -239,28 +248,66 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
     setView('ROOM');
   };
 
-  // 메시지 전송
+  // 첨부 파일 선택 (이미지 + 모든 일반 문서 허용 · 20MB 이하)
+  const handleSelectChatFile = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      alert('첨부 파일은 20MB 이하로 선택해 주세요.');
+      e.target.value = '';
+      return;
+    }
+    const isImage =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name);
+    setPendingFile({ name: file.name, rawFile: file, isImage });
+    e.target.value = '';
+  };
+
+  // 메시지 및 첨부파일 전송
   const handleSendMessage = async (e) => {
     e.preventDefault();
     const trimmed = msgText.trim();
-    if (!trimmed || !activeRoom || sending) return;
+    if ((!trimmed && !pendingFile) || !activeRoom || sending) return;
 
+    const fileToUpload = pendingFile;
     setSending(true);
     setMsgText('');
+    setPendingFile(null);
 
     try {
+      let attachment = null;
+      if (fileToUpload?.rawFile) {
+        const uploaded = await uploadFileToStorage(
+          fileToUpload.rawFile,
+          `chat_files/${activeRoom.id}`
+        );
+        attachment = {
+          name: uploaded.name || fileToUpload.name,
+          url: uploaded.url,
+          isImage: fileToUpload.isImage,
+        };
+      }
+
       await addDoc(collection(db, 'hr_chat_rooms', activeRoom.id, 'messages'), {
         senderKey: myKey,
         senderName: isMaster ? `${user.name} (본사)` : user.name,
         senderBranch: user.branch,
         text: trimmed,
+        attachment,
         createdAt: serverTimestamp(),
         createdAtClient: Date.now(),
       });
 
       // 나를 제외한 다른 참여자들의 안 읽은 메시지 수 +1 증가
+      const previewLabel = trimmed
+        ? trimmed
+        : attachment?.isImage
+        ? `📷 사진: ${attachment.name}`
+        : `📎 파일: ${attachment?.name || '첨부파일'}`;
+
       const roomUpdates = {
-        lastMessage: trimmed,
+        lastMessage: previewLabel,
         updatedAtClient: Date.now(),
       };
       (activeRoom.participantKeys || []).forEach((k) => {
@@ -272,6 +319,7 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
       await updateDoc(doc(db, 'hr_chat_rooms', activeRoom.id), roomUpdates);
     } catch (err) {
       console.error('메시지 전송 오류:', err);
+      alert('메시지 또는 파일 전송 중 오류가 발생했습니다.');
     } finally {
       setSending(false);
     }
@@ -321,10 +369,10 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end select-none">
-      {/* 펼쳐진 메신저 창 */}
+    <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end select-none">
+      {/* 펼쳐진 메신저 창 (모바일 화면 폭·높이 자동 맞춤) */}
       {isOpen && (
-        <div className="relative mb-3 w-[360px] sm:w-[390px] h-[540px] bg-[#0B1E3B] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+        <div className="relative mb-2.5 sm:mb-3 w-[calc(100vw-2rem)] sm:w-[390px] h-[min(540px,calc(100dvh-7.5rem))] bg-[#0B1E3B] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
           {/* 상단 다크 네이비 헤더 */}
           <div className="bg-[#0B1E3B] text-white px-4 py-3.5 flex items-center justify-between shrink-0 border-b border-white/10">
             <div className="flex items-center gap-2 min-w-0">
@@ -608,18 +656,57 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
                         </span>
                       )}
                       <div
-                        className={`flex items-end gap-1.5 max-w-[82%] ${
+                        className={`flex items-end gap-1.5 max-w-[84%] min-w-0 ${
                           isMine ? 'flex-row-reverse' : 'flex-row'
                         }`}
                       >
                         <div
-                          className={`px-3.5 py-2 rounded-2xl text-xs leading-relaxed break-words shadow-xs ${
+                          className={`min-w-0 max-w-full px-3.5 py-2 rounded-2xl text-xs leading-relaxed break-words shadow-xs space-y-1.5 ${
                             isMine
                               ? 'bg-blue-600 text-white font-medium rounded-br-sm'
                               : 'bg-white border border-slate-300 text-slate-900 font-medium rounded-bl-sm'
                           }`}
                         >
-                          {msg.text}
+                          {/* 첨부 파일(이미지 미리보기 또는 문서 다운로드 카드) */}
+                          {msg.attachment?.url && (
+                            msg.attachment.isImage ? (
+                              <a
+                                href={msg.attachment.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="block overflow-hidden rounded-xl border border-black/10"
+                              >
+                                <img
+                                  src={msg.attachment.url}
+                                  alt={msg.attachment.name}
+                                  className="max-h-44 w-auto object-cover"
+                                />
+                              </a>
+                            ) : (
+                              <a
+                                href={msg.attachment.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                download={msg.attachment.name}
+                                title={msg.attachment.name}
+                                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl min-w-0 max-w-full transition ${
+                                  isMine
+                                    ? 'bg-blue-700/80 hover:bg-blue-800 text-white'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-[#0B1E3B]'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="truncate font-bold text-[11px]">
+                                    {msg.attachment.name}
+                                  </span>
+                                </div>
+                                <Download className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                              </a>
+                            )
+                          )}
+
+                          {msg.text && <p className="break-words">{msg.text}</p>}
                         </div>
                         <span className="text-[10px] text-slate-400 shrink-0">
                           {formatTime(msg.createdAtClient)}
@@ -631,21 +718,56 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
                 <div ref={bottomRef} />
               </div>
 
-              {/* 하단 메시지 입력 폼 */}
+              {/* 선택된 첨부파일 미리보기 바 (긴 파일명 말줄임 적용) */}
+              {pendingFile && (
+                <div className="px-3 py-2 bg-blue-50 border-t border-blue-200 flex items-center justify-between gap-2 text-xs min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1 text-blue-800">
+                    <Paperclip className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+                    <span title={pendingFile.name} className="font-bold truncate">
+                      {pendingFile.name}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingFile(null)}
+                    className="p-1 rounded-md text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* 하단 메시지 입력 + 문서/이미지 첨부 폼 */}
               <form
                 onSubmit={handleSendMessage}
-                className="p-3 bg-slate-200/90 border-t border-slate-300 flex items-center gap-2 shrink-0"
+                className="p-2.5 sm:p-3 bg-slate-200/90 border-t border-slate-300 flex items-center gap-1.5 sm:gap-2 shrink-0"
               >
+                <input
+                  ref={chatFileInputRef}
+                  type="file"
+                  accept={CHAT_FILE_ACCEPT}
+                  onChange={handleSelectChatFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => chatFileInputRef.current?.click()}
+                  title="문서 또는 이미지 첨부"
+                  className="p-2.5 rounded-xl bg-white hover:bg-blue-50 border border-slate-300 text-slate-600 hover:text-blue-600 transition cursor-pointer shrink-0"
+                >
+                  <Paperclip className="w-4 h-4" />
+                </button>
+
                 <input
                   type="text"
                   value={msgText}
                   onChange={(e) => setMsgText(e.target.value)}
-                  placeholder="메시지를 입력하세요..."
-                  className="flex-1 px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-blue-600"
+                  placeholder="메시지 또는 파일 전송..."
+                  className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:border-blue-600"
                 />
                 <button
                   type="submit"
-                  disabled={!msgText.trim() || sending}
+                  disabled={(!msgText.trim() && !pendingFile) || sending}
                   className="p-2.5 rounded-xl bg-[#0B1E3B] hover:bg-blue-700 disabled:opacity-40 text-white transition cursor-pointer shrink-0"
                 >
                   <Send className="w-4 h-4" />
@@ -718,7 +840,7 @@ export default function FloatingMessenger({ user, memberUsers = [] }) {
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="relative h-14 px-5 rounded-full bg-[#0B1E3B] hover:bg-blue-700 text-white shadow-xl border border-blue-800/60 flex items-center gap-2.5 transition-all cursor-pointer"
+        className="relative h-12 sm:h-14 px-4 sm:px-5 rounded-full bg-[#0B1E3B] hover:bg-blue-700 text-white shadow-xl border border-blue-800/60 flex items-center gap-2 sm:gap-2.5 transition-all cursor-pointer"
       >
         <MessageSquare className="w-5 h-5 text-blue-400" />
         <span className="text-xs font-extrabold tracking-tight">메신저</span>

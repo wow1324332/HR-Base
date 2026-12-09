@@ -19,6 +19,9 @@ import { db } from '../firebaseConfig';
 import { uploadFileToStorage } from '../utils/storageUpload';
 import { DOC_CATEGORIES, ROLES, BRANCH_LIST } from '../constants';
 
+const AI_FILE_ACCEPT =
+  'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.csv,.hwp,.hwpx,.ppt,.pptx,.txt,.zip';
+
 const getThisYearMonth = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -126,7 +129,8 @@ const DEPENDENT_STEPS = [
   },
   {
     key: 'evidenceFile',
-    question: '필수 증빙 서류인 **가족관계증명서(상세)** 파일을 아래 버튼으로 첨부해 주세요. (500KB 이하)',
+    question:
+      '필수 증빙 서류인 **가족관계증명서(상세)** 파일을 아래 버튼으로 첨부해 주세요. (PDF·문서·이미지 / 20MB 이하)',
     type: 'file',
   },
 {
@@ -1433,18 +1437,20 @@ export default function RamosAiPanel({
         { label: '진행 현황', icon: ClipboardList, prompt: '현재 진행 현황 요약해줘' },
       ];
 
-return (
-    <div className="bg-[#0B1E3B] text-white rounded-2xl p-5 shadow-lg border border-blue-900/50 flex flex-col h-full">
-      {/* 숨겨진 증빙 파일 업로더 (피부양자 대화형 접수용) */}
-    <input
+  return (
+    <div className="bg-[#0B1E3B] text-white rounded-2xl p-4 sm:p-5 shadow-lg border border-blue-900/50 flex flex-col h-full overflow-hidden">
+      {/* 숨겨진 증빙/발급 파일 업로더 (문서 + 이미지 통합 지원) */}
+      <input
         ref={chatFileInputRef}
         type="file"
+        accept={AI_FILE_ACCEPT}
         onChange={handleChatFileSelect}
         className="hidden"
       />
       <input
         ref={masterIssueFileRef}
         type="file"
+        accept={AI_FILE_ACCEPT}
         multiple
         onChange={handleMasterChatFileSelect}
         className="hidden"
@@ -1538,7 +1544,7 @@ return (
               )}
 
               <div
-                className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap break-words ${
+                className={`max-w-[92%] min-w-0 rounded-2xl px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
                   isUser
                     ? 'bg-blue-600 text-white font-semibold rounded-br-sm'
                     : 'bg-white/10 border border-white/10 text-blue-100 rounded-bl-sm'
@@ -1712,8 +1718,7 @@ return (
               ? '브리핑 요청 또는 임직원 이름 검색...'
               : '예: 홍길동 님의 재직증명서 발급해줘'
           }
-          className="flex-1 px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 focus:border-blue-400 focus:bg-white/15 focus:outline-none text-xs text-white placeholder-blue-200/45 font-medium transition"
-        />
+          className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 focus:border-blue-400 focus:bg-white/15 focus:outline-none text-xs text-white placeholder-blue-200/45 font-medium transition"        />
         <button
           type="submit"
           disabled={!input.trim() || isTyping}

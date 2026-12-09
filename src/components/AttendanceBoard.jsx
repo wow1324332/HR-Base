@@ -27,7 +27,11 @@ import {
   Check,
 } from 'lucide-react';
 import { db } from '../firebaseConfig';
+import { uploadFileToStorage } from '../utils/storageUpload';
 import { ROLES, BRANCH_LIST } from '../constants';
+
+const ATTENDANCE_FILE_ACCEPT =
+  'image/*,application/pdf,.pdf,.xls,.xlsx,.csv,.doc,.docx,.hwp,.hwpx,.ppt,.pptx,.txt,.zip';
 
 const getDefaultYearMonth = () => {
   const now = new Date();
@@ -91,36 +95,40 @@ export default function AttendanceBoard({
     new Set([getDefaultYearMonth(), ...reports.map((r) => r.targetMonth).filter(Boolean)])
   ).sort((a, b) => b.localeCompare(a));
 
-  // 파일 변환 헬퍼 (Firestore 단일 문서 1MB 제한 대응 - 파일당 350KB 이하 권장)
+  // 파일 선택 헬퍼 (Firebase Storage 연동 · 엑셀/PDF/한글/이미지 등 파일당 20MB 지원)
   const handleSelectSingleFile = (e, setter, label) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 360 * 1024) {
-      alert(`${label} 파일은 350KB 이하의 엑셀(.xlsx), PDF, 이미지 파일로 첨부해 주세요.`);
+    if (file.size > 20 * 1024 * 1024) {
+      alert(`${label} 파일은 20MB 이하 파일로 첨부해 주세요.`);
       e.target.value = '';
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setter({
-        name: file.name,
-        dataUrl: reader.result,
-      });
-    };
-    reader.readAsDataURL(file);
+    setter({
+      name: file.name,
+      rawFile: file,
+    });
+    e.target.value = '';
   };
+
   // [MEMBER] 보완 요청 건 수정 모달 열기 (기존 데이터 자동 세팅)
   const openResubmitModal = (item) => {
     setEditingReportId(item.id);
     setReportMonth(item.targetMonth || getDefaultYearMonth());
     setAnnualFile(
       item.annualFileDataUrl
-        ? { name: item.annualFileName || '연차보고서', dataUrl: item.annualFileDataUrl }
+        ? {
+            name: item.annualFileName || '연차보고서',
+            existingUrl: item.annualFileDataUrl,
+          }
         : null
     );
     setAttendanceFile(
       item.attendanceFileDataUrl
-        ? { name: item.attendanceFileName || '근태보고서', dataUrl: item.attendanceFileDataUrl }
+        ? {
+            name: item.attendanceFileName || '근태보고서',
+            existingUrl: item.attendanceFileDataUrl,
+          }
         : null
     );
     setMemo(item.memo || '');
@@ -142,12 +150,44 @@ export default function AttendanceBoard({
 
     setSubmitting(true);
     try {
+      let finalAnnualName = null;
+      let finalAnnualUrl = null;
+      if (annualFile) {
+        if (annualFile.rawFile) {
+          const up = await uploadFileToStorage(
+            annualFile.rawFile,
+            `attendance_reports/${user.branch}`
+          );
+          finalAnnualName = up.name || annualFile.name;
+          finalAnnualUrl = up.url;
+        } else if (annualFile.existingUrl) {
+          finalAnnualName = annualFile.name;
+          finalAnnualUrl = annualFile.existingUrl;
+        }
+      }
+
+      let finalAttendanceName = null;
+      let finalAttendanceUrl = null;
+      if (attendanceFile) {
+        if (attendanceFile.rawFile) {
+          const up = await uploadFileToStorage(
+            attendanceFile.rawFile,
+            `attendance_reports/${user.branch}`
+          );
+          finalAttendanceName = up.name || attendanceFile.name;
+          finalAttendanceUrl = up.url;
+        } else if (attendanceFile.existingUrl) {
+          finalAttendanceName = attendanceFile.name;
+          finalAttendanceUrl = attendanceFile.existingUrl;
+        }
+      }
+
       const payload = {
         targetMonth: reportMonth,
-        annualFileName: annualFile?.name || null,
-        annualFileDataUrl: annualFile?.dataUrl || null,
-        attendanceFileName: attendanceFile?.name || null,
-        attendanceFileDataUrl: attendanceFile?.dataUrl || null,
+        annualFileName: finalAnnualName,
+        annualFileDataUrl: finalAnnualUrl,
+        attendanceFileName: finalAttendanceName,
+        attendanceFileDataUrl: finalAttendanceUrl,
         memo: memo.trim(),
         status: 'PENDING', // 재제출 시 다시 본사 확인대기로 전환
       };
@@ -666,7 +706,7 @@ export default function AttendanceBoard({
               </div>
 
               {/* 1. 연차 보고서 파일 첨부 */}
-              <div className="p-4 rounded-xl bg-blue-100/85 border border-blue-200 space-y-2">
+              <div className="p-4 rounded-xl bg-blue-100/85 border border-blue-200 space-y-2 overflow-hidden">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-extrabold text-[#0B1E3B]">
                     1. 연차 보고서 첨부
@@ -684,28 +724,37 @@ export default function AttendanceBoard({
                 <input
                   ref={annualInputRef}
                   type="file"
+                  accept={ATTENDANCE_FILE_ACCEPT}
                   onChange={(e) => handleSelectSingleFile(e, setAnnualFile, '연차 보고서')}
                   className="hidden"
                 />
                 <div
                   onClick={() => annualInputRef.current?.click()}
-                  className="border-2 border-dashed border-blue-400 hover:border-blue-600 bg-white rounded-xl p-3.5 text-center cursor-pointer shadow-sm transition"
+                  className="border-2 border-dashed border-blue-400 hover:border-blue-600 bg-white rounded-xl p-3.5 text-center cursor-pointer shadow-sm transition overflow-hidden"
                 >
                   <Paperclip className="w-4 h-4 text-blue-600 mx-auto mb-1" />
                   {annualFile ? (
-                    <p className="text-xs font-extrabold text-blue-700 truncate">
+                    <p
+                      title={annualFile.name}
+                      className="text-xs font-extrabold text-blue-700 truncate px-2"
+                    >
                       {annualFile.name}
                     </p>
                   ) : (
-                    <p className="text-xs font-bold text-slate-700">
-                      클릭하여 [연차 보고서] 파일 선택
-                    </p>
+                    <>
+                      <p className="text-xs font-bold text-slate-700">
+                        클릭하여 [연차 보고서] 파일 선택
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        엑셀(.xlsx, .csv), PDF, 한글, 워드, 이미지 첨부 가능 (20MB 이하)
+                      </p>
+                    </>
                   )}
                 </div>
               </div>
 
               {/* 2. 근태 보고서 파일 첨부 */}
-              <div className="p-4 rounded-xl bg-indigo-100/85 border border-indigo-200 space-y-2">
+              <div className="p-4 rounded-xl bg-indigo-100/85 border border-indigo-200 space-y-2 overflow-hidden">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-extrabold text-[#0B1E3B]">
                     2. 근태 보고서 첨부
@@ -723,22 +772,31 @@ export default function AttendanceBoard({
                 <input
                   ref={attendanceInputRef}
                   type="file"
+                  accept={ATTENDANCE_FILE_ACCEPT}
                   onChange={(e) => handleSelectSingleFile(e, setAttendanceFile, '근태 보고서')}
                   className="hidden"
                 />
                 <div
                   onClick={() => attendanceInputRef.current?.click()}
-                  className="border-2 border-dashed border-indigo-400 hover:border-indigo-600 bg-white rounded-xl p-3.5 text-center cursor-pointer shadow-sm transition"
+                  className="border-2 border-dashed border-indigo-400 hover:border-indigo-600 bg-white rounded-xl p-3.5 text-center cursor-pointer shadow-sm transition overflow-hidden"
                 >
                   <Paperclip className="w-4 h-4 text-indigo-600 mx-auto mb-1" />
                   {attendanceFile ? (
-                    <p className="text-xs font-extrabold text-indigo-700 truncate">
+                    <p
+                      title={attendanceFile.name}
+                      className="text-xs font-extrabold text-indigo-700 truncate px-2"
+                    >
                       {attendanceFile.name}
                     </p>
                   ) : (
-                    <p className="text-xs font-bold text-slate-700">
-                      클릭하여 [근태 보고서] 파일 선택
-                    </p>
+                    <>
+                      <p className="text-xs font-bold text-slate-700">
+                        클릭하여 [근태 보고서] 파일 선택
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        엑셀(.xlsx, .csv), PDF, 한글, 워드, 이미지 첨부 가능 (20MB 이하)
+                      </p>
+                    </>
                   )}
                 </div>
               </div>
@@ -827,18 +885,23 @@ export default function AttendanceBoard({
                 </p>
 
                 {/* 연차 보고서 다운로드 */}
-                <div className="bg-white border border-slate-300 rounded-xl p-3 shadow-sm flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 shadow-sm flex items-center justify-between gap-3 overflow-hidden">
+                  <div className="min-w-0 flex-1">
                     <span className="block text-[10px] font-extrabold text-blue-700">
                       연차 보고서
                     </span>
-                    <strong className="text-xs font-extrabold text-slate-900 truncate block mt-0.5">
+                    <strong
+                      title={detailItem.annualFileName || ''}
+                      className="text-xs font-extrabold text-slate-900 truncate block mt-0.5"
+                    >
                       {detailItem.annualFileName || '미첨부'}
                     </strong>
                   </div>
                   {detailItem.annualFileDataUrl ? (
                     <a
                       href={detailItem.annualFileDataUrl}
+                      target="_blank"
+                      rel="noreferrer"
                       download={
                         detailItem.annualFileName ||
                         `${detailItem.branch}_${detailItem.targetMonth}_연차보고서`
@@ -854,18 +917,23 @@ export default function AttendanceBoard({
                 </div>
 
                 {/* 근태 보고서 다운로드 */}
-                <div className="bg-white border border-slate-300 rounded-xl p-3 shadow-sm flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 shadow-sm flex items-center justify-between gap-3 overflow-hidden">
+                  <div className="min-w-0 flex-1">
                     <span className="block text-[10px] font-extrabold text-[#1E40AF]">
                       근태 보고서
                     </span>
-                    <strong className="text-xs font-extrabold text-slate-900 truncate block mt-0.5">
+                    <strong
+                      title={detailItem.attendanceFileName || ''}
+                      className="text-xs font-extrabold text-slate-900 truncate block mt-0.5"
+                    >
                       {detailItem.attendanceFileName || '미첨부'}
                     </strong>
                   </div>
                   {detailItem.attendanceFileDataUrl ? (
                     <a
                       href={detailItem.attendanceFileDataUrl}
+                      target="_blank"
+                      rel="noreferrer"
                       download={
                         detailItem.attendanceFileName ||
                         `${detailItem.branch}_${detailItem.targetMonth}_근태보고서`
@@ -879,7 +947,6 @@ export default function AttendanceBoard({
                     <span className="text-[11px] font-bold text-slate-400 shrink-0">없음</span>
                   )}
                 </div>
-              </div>
 
               {/* 전달 메모 및 본사 피드백 */}
               {(detailItem.memo || detailItem.masterComment || isMaster) && (

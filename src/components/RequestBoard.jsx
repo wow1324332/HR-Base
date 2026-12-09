@@ -36,7 +36,10 @@ import { db } from '../firebaseConfig';
 import { uploadFileToStorage } from '../utils/storageUpload';
 import { DOC_CATEGORIES, ROLES, BRANCH_LIST } from '../constants';
 
-  const getTodayYmd = () => {
+const DOC_FILE_ACCEPT =
+  'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.csv,.hwp,.hwpx,.ppt,.pptx,.txt,.zip';
+
+const getTodayYmd = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
     now.getDate()
@@ -1229,16 +1232,22 @@ export default function RequestBoard({
                       <input
                         ref={evidenceInputRef}
                         type="file"
+                        accept={DOC_FILE_ACCEPT}
                         onChange={handleEvidenceSelect}
                         className="hidden"
                       />
                       <div
                         onClick={() => evidenceInputRef.current?.click()}
-                        className="border-2 border-dashed border-indigo-400 hover:border-indigo-600 bg-white rounded-xl p-3.5 text-center cursor-pointer shadow-sm transition"
+                        className="border-2 border-dashed border-indigo-400 hover:border-indigo-600 bg-white rounded-xl p-3.5 text-center cursor-pointer shadow-sm transition overflow-hidden"
                       >
                         <Paperclip className="w-4 h-4 text-indigo-600 mx-auto mb-1" />
                         {evidenceFile ? (
-                          <p className="text-xs font-extrabold text-indigo-700">{evidenceFile.name}</p>
+                          <p
+                            title={evidenceFile.name}
+                            className="text-xs font-extrabold text-indigo-700 truncate px-2"
+                          >
+                            {evidenceFile.name}
+                          </p>
                         ) : (
                           <>
                             <p className="text-xs font-bold text-slate-800">
@@ -1368,6 +1377,7 @@ export default function RequestBoard({
                 <input
                   ref={fileInputRef}
                   type="file"
+                  accept={DOC_FILE_ACCEPT}
                   multiple
                   onChange={handleFileSelect}
                   className="hidden"
@@ -1377,9 +1387,11 @@ export default function RequestBoard({
                   className="border-2 border-dashed border-blue-200 hover:border-blue-500 bg-blue-50/40 rounded-xl p-4 text-center cursor-pointer transition"
                 >
                   <Paperclip className="w-5 h-5 text-blue-600 mx-auto mb-1" />
-                  <p className="text-xs font-bold text-slate-700">클릭하여 파일 추가</p>
+                  <p className="text-xs font-bold text-slate-700">
+                    클릭하여 문서(PDF·엑셀·한글 등) 또는 이미지 추가
+                  </p>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    여러 개의 파일을 한 번에 선택하거나 추가할 수 있습니다
+                    여러 개의 파일을 한 번에 선택하거나 추가할 수 있습니다 (파일당 20MB 이하)
                   </p>
                 </div>
 
@@ -1388,15 +1400,17 @@ export default function RequestBoard({
                     {selectedFiles.map((f, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center justify-between bg-slate-100 px-3 py-1.5 rounded-lg text-xs"
+                        className="flex items-center justify-between gap-2 min-w-0 bg-slate-100 px-3 py-1.5 rounded-lg text-xs"
                       >
-                        <span className="font-bold text-blue-700 truncate">{f.name}</span>
+                        <span title={f.name} className="font-bold text-blue-700 truncate min-w-0 flex-1">
+                          {f.name}
+                        </span>
                         <button
                           type="button"
                           onClick={() =>
                             setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
                           }
-                          className="text-slate-400 hover:text-rose-600 cursor-pointer ml-2"
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -1764,11 +1778,11 @@ export default function RequestBoard({
               {/* 발급 완료된 첨부 파일 다운로드 영역 */}
               {detailReq.status === 'COMPLETED' &&
                 (detailReq.issuedFiles?.length > 0 || detailReq.fileDataUrl) && (
-                  <div className="p-4 rounded-xl bg-blue-100/85 border border-blue-200 space-y-2.5">
+                  <div className="p-4 rounded-xl bg-blue-100/85 border border-blue-200 space-y-2.5 overflow-hidden">
                     <p className="text-xs font-extrabold text-[#0B1E3B]">
                       발급 완료 문서 다운로드
                     </p>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-col gap-2 min-w-0">
                       {(detailReq.issuedFiles?.length > 0
                         ? detailReq.issuedFiles
                         : [
@@ -1776,18 +1790,26 @@ export default function RequestBoard({
                               name:
                                 detailReq.fileName ||
                                 `${detailReq.targetName}_${detailReq.docType}.pdf`,
-                              dataUrl: detailReq.fileDataUrl,
+                              url: detailReq.fileDataUrl,
                             },
                           ]
                       ).map((file, idx) => (
                         <a
                           key={idx}
-                          href={file.dataUrl}
+                          href={file.url || file.dataUrl}
+                          target="_blank"
+                          rel="noreferrer"
                           download={file.name}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-sm transition"
+                          title={file.name}
+                          className="w-full max-w-full min-w-0 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-sm transition"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>{file.name}</span>
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <Download className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{file.name}</span>
+                          </div>
+                          <span className="text-[10px] font-bold text-blue-100 shrink-0">
+                            받기
+                          </span>
                         </a>
                       ))}
                     </div>

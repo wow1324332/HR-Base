@@ -30,7 +30,11 @@ import {
 } from 'lucide-react';
 import CustomDatePicker from './CustomDatePicker';
 import { db } from '../firebaseConfig';
+import { uploadFileToStorage } from '../utils/storageUpload';
 import { ROLES } from '../constants';
+
+const NOTICE_FILE_ACCEPT =
+  'image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.csv,.hwp,.hwpx,.ppt,.pptx,.txt,.zip';
 
   export default function NoticeBoard({ user, notices = [] }) {
   const isMaster = user.role === ROLES.MASTER;
@@ -103,31 +107,23 @@ import { ROLES } from '../constants';
     return () => unsubscribe();
   }, [detailNotice?.id]);
 
-// [MASTER] 첨부 파일 선택 핸들러 (다중 첨부 지원, 합계 650KB 이하)
+  // [MASTER] 첨부 파일 선택 핸들러 (문서·이미지 다중 첨부 지원, 파일당 20MB 이하)
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
-    const totalNewSize = files.reduce((acc, f) => acc + f.size, 0);
-    if (totalNewSize > 650 * 1024) {
-      alert('첨부 파일 합계 용량은 650KB 이하로 등록해 주세요.');
+    const oversized = files.find((f) => f.size > 20 * 1024 * 1024);
+    if (oversized) {
+      alert(`${oversized.name} 파일이 20MB를 초과합니다. 20MB 이하 파일로 등록해 주세요.`);
       e.target.value = '';
       return;
     }
 
-    Promise.all(
-      files.map(
-        (file) =>
-          new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve({ name: file.name, dataUrl: reader.result });
-            reader.readAsDataURL(file);
-          })
-      )
-    ).then((loaded) => {
-      setAttachedFiles((prev) => [...prev, ...loaded]);
-      e.target.value = '';
-    });
+    setAttachedFiles((prev) => [
+      ...prev,
+      ...files.map((file) => ({ name: file.name, rawFile: file })),
+    ]);
+    e.target.value = '';
   };
 
   // [MASTER] 새 공지 작성 모달 열기
@@ -186,13 +182,24 @@ import { ROLES } from '../constants';
 
     setSavingNotice(true);
     try {
+      // 새로 추가된 파일(rawFile)은 Storage에 업로드하고, 기존 첨부파일은 그대로 유지
+      const uploadedAttachments = await Promise.all(
+        attachedFiles.map(async (item) => {
+          if (item.rawFile) {
+            const uploaded = await uploadFileToStorage(item.rawFile, 'notice_files');
+            return { name: uploaded.name || item.name, url: uploaded.url };
+          }
+          return item;
+        })
+      );
+
       if (editingNotice) {
         await updateDoc(doc(db, 'hr_notices', editingNotice.id), {
           title: trimmedTitle,
           content: trimmedContent,
           isPinned: form.isPinned,
           ...schedulePayload,
-          attachments: attachedFiles,
+          attachments: uploadedAttachments,
           updatedAtClient: Date.now(),
         });
       } else {
@@ -201,7 +208,7 @@ import { ROLES } from '../constants';
           content: trimmedContent,
           isPinned: form.isPinned,
           ...schedulePayload,
-          attachments: attachedFiles,
+          attachments: uploadedAttachments,
           readBy: ['MASTER'],
           authorName: user.name,
           authorBranch: user.branch,
@@ -620,21 +627,29 @@ import { ROLES } from '../constants';
 
                 {/* 첨부 파일 다운로드 영역 */}
                 {detailNotice.attachments?.length > 0 && (
-                  <div className="mt-2 p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2.5">
+                  <div className="mt-2 p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2 overflow-hidden">
                     <p className="text-[11px] font-extrabold text-[#0B1E3B] flex items-center gap-1.5">
-                      <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                      <Paperclip className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                       첨부파일 ({detailNotice.attachments.length})
                     </p>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-col gap-1.5 min-w-0">
                       {detailNotice.attachments.map((file, idx) => (
                         <a
                           key={idx}
-                          href={file.dataUrl}
+                          href={file.url || file.dataUrl}
+                          target="_blank"
+                          rel="noreferrer"
                           download={file.name}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-800 hover:text-white border border-blue-200 text-xs font-extrabold transition"
+                          title={file.name}
+                          className="w-full max-w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-800 hover:text-white border border-blue-200 text-xs font-extrabold transition"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                          <span className="max-w-[220px] truncate">{file.name}</span>
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                            <Download className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{file.name}</span>
+                          </div>
+                          <span className="text-[10px] font-bold opacity-75 shrink-0">
+                            받기
+                          </span>
                         </a>
                       ))}
                     </div>
@@ -874,11 +889,12 @@ import { ROLES } from '../constants';
                 {/* 첨부 파일 업로드 영역 */}
                 <div>
                   <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
-                    첨부 파일 (선택 · 다중 첨부 가능)
+                    첨부 파일 (선택 · 문서/이미지 다중 첨부 가능)
                   </label>
                   <input
                     ref={fileInputRef}
                     type="file"
+                    accept={NOTICE_FILE_ACCEPT}
                     multiple
                     onChange={handleFileSelect}
                     className="hidden"
@@ -889,10 +905,10 @@ import { ROLES } from '../constants';
                   >
                     <Paperclip className="w-4 h-4 text-blue-600 mx-auto mb-1" />
                     <p className="text-xs font-bold text-slate-800">
-                      클릭하여 양식 · 안내문 파일 추가
+                      클릭하여 양식(PDF·엑셀·한글·워드) 또는 이미지 추가
                     </p>
                     <p className="text-[10px] text-slate-400 mt-0.5">
-                      합계 650KB 이하의 문서 또는 이미지 파일 첨부 가능
+                      파일당 20MB 이하 문서 및 이미지 다중 첨부 가능
                     </p>
                   </div>
 
@@ -901,9 +917,12 @@ import { ROLES } from '../constants';
                       {attachedFiles.map((f, idx) => (
                         <div
                           key={idx}
-                          className="flex items-center justify-between bg-white border border-slate-300 px-3 py-1.5 rounded-lg text-xs shadow-2xs"
+                          className="flex items-center justify-between gap-2 min-w-0 bg-white border border-slate-300 px-3 py-1.5 rounded-lg text-xs shadow-2xs"
                         >
-                          <span className="font-bold text-blue-700 truncate">
+                          <span
+                            title={f.name}
+                            className="font-bold text-blue-700 truncate min-w-0 flex-1"
+                          >
                             {f.name}
                           </span>
                           <button
@@ -913,7 +932,7 @@ import { ROLES } from '../constants';
                                 prev.filter((_, i) => i !== idx)
                               )
                             }
-                            className="text-slate-400 hover:text-rose-600 cursor-pointer ml-2 shrink-0"
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
