@@ -947,6 +947,7 @@ export default function AttendanceBoard({
                     <span className="text-[11px] font-bold text-slate-400 shrink-0">없음</span>
                   )}
                 </div>
+              </div>
 
               {/* 전달 메모 및 본사 피드백 */}
               {(detailItem.memo || detailItem.masterComment || isMaster) && (
