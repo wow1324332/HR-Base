@@ -148,6 +148,8 @@ export default function RamosAiPanel({
   notices = [],
   scopedAttendance = [],
   pendingUserCount = 0,
+  surveys = [],
+  surveyResponses = [],
   onNavigate,
 }) {
   const isMaster = user.role === ROLES.MASTER;
@@ -815,7 +817,7 @@ export default function RamosAiPanel({
 
     // 1. 서류 신규 접수·신청 요청 감지 (단, MASTER는 '새로/신규 접수'라고 명시했을 때만 신규 접수 진입!)
     const isOtherMenuTopic =
-      q.includes('근태') || q.includes('연차') || q.includes('공지') || q.includes('가입');
+      q.includes('근태') || q.includes('연차') || q.includes('공지') || q.includes('가입') || q.includes('설문');
 
     // 질문/확인 의도 판별 ("어떤", "무슨", "뭐", "누구", "몇", "발급건", "신청건", "?" 등)
     const isQuestionOrLookup =
@@ -1156,6 +1158,66 @@ export default function RamosAiPanel({
             ? `${n.scheduleStart} ~ ${n.scheduleEnd}`
             : null,
       })),
+      surveySummary: isMaster
+        ? surveys.slice(0, 8).map((sv) => {
+            const matchedRes = surveyResponses.filter((r) => r.surveyId === sv.id);
+            const flatAtts = matchedRes.flatMap((res) => {
+              const rep =
+                res.attendees?.[0]?.name?.trim() || res.repName?.trim() || '응답자';
+              return (res.attendees || []).map((att, idx) => ({
+                name: (att.name || '').trim() || rep,
+                relation: idx === 0 ? '본인' : (att.relation || '').trim() || '동반인',
+                repName: rep,
+                answers: att.answers || {},
+                seat: res.seatMap?.[att.id] || '',
+                memo: idx === 0 ? (res.commonMemo || '').trim() : '',
+              }));
+            });
+
+            // 객관식 문항별 실시간 집계 & 주관식 답변 추출
+            const questionStats = (sv.questions || []).map((q) => {
+              if (q.type === 'TEXT') {
+                const textAnswers = flatAtts
+                  .map((a) =>
+                    a.answers[q.id] ? `${a.name}: ${a.answers[q.id]}` : null
+                  )
+                  .filter(Boolean)
+                  .slice(0, 25);
+                return { question: q.title, type: 'TEXT', textAnswers };
+              }
+              const optionCounts = {};
+              (q.options || []).forEach((opt) => {
+                optionCounts[opt] = 0;
+              });
+              flatAtts.forEach((a) => {
+                const ans = a.answers[q.id];
+                if (Array.isArray(ans)) {
+                  ans.forEach((v) => {
+                    optionCounts[v] = (optionCounts[v] || 0) + 1;
+                  });
+                } else if (ans) {
+                  optionCounts[ans] = (optionCounts[ans] || 0) + 1;
+                }
+              });
+              return { question: q.title, type: q.type, optionCounts };
+            });
+
+            return {
+              title: sv.title,
+              status: sv.status === 'CLOSED' ? '마감됨' : '진행중',
+              allowCompanions: Boolean(sv.allowCompanions),
+              responseTeamCount: matchedRes.length,
+              totalAttendeeCount: flatAtts.length,
+              unassignedSeatCount: flatAtts.filter((a) => !a.seat).length,
+              questionStats,
+              attendeesPreview: flatAtts.slice(0, 30).map((a) => ({
+                name: a.relation === '본인' ? a.name : `${a.name}(${a.repName} ${a.relation})`,
+                seat: a.seat || '미배정',
+                memo: a.memo || undefined,
+              })),
+            };
+          })
+        : undefined,
     };
   };
 

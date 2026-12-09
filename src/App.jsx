@@ -41,6 +41,7 @@ export default function App() {
   const [notices, setNotices] = useState([]);
   const [attendanceReports, setAttendanceReports] = useState([]);
   const [surveys, setSurveys] = useState([]);
+  const [surveyResponses, setSurveyResponses] = useState([]);
   const [schedules, setSchedules] = useState([]);
 
   // 외부 설문 링크(?surveyId=xxx) 접속 여부 감지
@@ -126,20 +127,32 @@ export default function App() {
     return () => unsubscribe();
   }, [user]);
 
-  // 설문조사 목록 실시간 구독 (MASTER 전용)
+  // 설문조사 목록 및 전체 응답 실시간 구독 (MASTER 전용)
   useEffect(() => {
     if (!user || user.role !== ROLES.MASTER) {
       setSurveys([]);
+      setSurveyResponses([]);
       return;
     }
-    const q = query(
+    const qSurveys = query(
       collection(db, 'hr_surveys'),
       orderBy('createdAtClient', 'desc')
     );
-  const unsubscribe = onSnapshot(q, (snap) => {
+    const unsubSurveys = onSnapshot(qSurveys, (snap) => {
       setSurveys(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
-    return () => unsubscribe();
+
+    const unsubResponses = onSnapshot(
+      collection(db, 'hr_survey_responses'),
+      (snap) => {
+        setSurveyResponses(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }
+    );
+
+    return () => {
+      unsubSurveys();
+      unsubResponses();
+    };
   }, [user]);
 
   // 통합 스케줄러 직접 등록 일정(hr_schedules) 실시간 구독
@@ -472,6 +485,8 @@ export default function App() {
                     notices={notices}
                     scopedAttendance={scopedAttendance}
                     pendingUserCount={pendingUserCount}
+                    surveys={surveys}
+                    surveyResponses={surveyResponses}
                     onNavigate={(targetMenu) => {
                       setActiveMenu(targetMenu);
                       setIsAiFloatingOpen(false);
