@@ -1192,7 +1192,7 @@ export default function RamosAiPanel({
             startMasterIssueTarget(named);
             return;
           }
-          // 대기 목록에 없는 이름이면 아래 2) START_INTAKE(신규 접수) 로직으로 자연스럽게 넘김!
+          // 대기 목록에 없는 이름이면 아래 2) START_INTAKE(신규 접수) 로직으로 자연스럽게 넘김
           ai.intent = 'START_INTAKE';
           ai.draft = { ...(ai.draft || {}), targetName: requestedName };
           ai.reply = `현재 대기 목록에 **${requestedName}** 님의 신청 건이 없어 **신규 대리 접수**로 바로 도와드릴게요!`;
@@ -1221,22 +1221,6 @@ export default function RamosAiPanel({
           });
           return;
         }
-      }
-        setIssueSession({
-          targetReq: null,
-          files: [],
-          step: 'SELECT',
-          processing: false,
-        });
-        const listText = pendingDocs
-          .slice(0, 6)
-          .map((r, i) => `${i + 1}. **[${r.branch}] ${r.targetName}** — ${r.docType}`)
-          .join('\n');
-        appendAssistantMsg({
-          text: `현재 대기 중인 문서가 **${pendingDocs.length}건** 있습니다. 어느 건을 발급 처리할까요?\n\n${listText}`,
-          quickReplies: pendingDocs.slice(0, 5).map((r, i) => `${i + 1}번 ${r.targetName}`),
-        });
-        return;
       }
 
       // 2) 원샷 서류 접수 추출 -> 기존 대화형 접수 엔진(intakeSession)과 자동 결합!
