@@ -1101,7 +1101,208 @@ export default function RamosAiPanel({
     });
   };
 
-  const triggerPrompt = (promptText) => {
+// Gemini 전달용 안전 컨텍스트 생성 (주민등록번호·파일 URL 등 민감 필드 원천 제외!)
+  const buildSafeContext = () => {
+    const thisYm = getThisYearMonth();
+    const submittedBranches = Array.from(
+      new Set(
+        scopedAttendance
+          .filter((r) => r.targetMonth === thisYm)
+          .map((r) => r.branch)
+      )
+    );
+    const missingBranches = BRANCH_LIST.filter(
+      (b) => !submittedBranches.includes(b)
+    );
+
+    return {
+      currentUser: {
+        name: user.name,
+        role: user.role,
+        branch: user.branch,
+      },
+      thisYearMonth: thisYm,
+      pendingUserApprovalCount: isMaster ? pendingUserCount : undefined,
+      attendanceSummary: {
+        pendingOrRevisionCount: scopedAttendance.filter((r) =>
+          isMaster ? r.status === 'PENDING' : r.status === 'REVISION'
+        ).length,
+        submittedBranchesThisMonth: isMaster ? submittedBranches : undefined,
+        missingBranchesThisMonth: isMaster ? missingBranches : undefined,
+        myBranchSubmittedThisMonth: !isMaster
+          ? scopedAttendance.some((r) => r.targetMonth === thisYm)
+          : undefined,
+      },
+      recentRequests: scopedRequests.slice(0, 20).map((r) => ({
+        branch: r.branch,
+        docType: r.docType,
+        targetName: r.targetName,
+        department: r.department || '',
+        position: r.position || '',
+        purpose: r.purpose || '',
+        quantity: r.quantity || 1,
+        needWithholding: Boolean(r.needWithholding),
+        desiredDate: r.desiredDate || '',
+        status: r.status,
+        masterComment: r.masterComment || '',
+      })),
+      recentNotices: notices.slice(0, 8).map((n) => ({
+        title: n.title,
+        content: (n.content || '').slice(0, 400),
+        isPinned: Boolean(n.isPinned),
+        isUnread: !Array.isArray(n.readBy) || !n.readBy.includes(myReadKey),
+        scheduleRange:
+          n.isSchedule && n.scheduleStart
+            ? `${n.scheduleStart} ~ ${n.scheduleEnd}`
+            : null,
+      })),
+    };
+  };
+
+  // Gemini 구조화 응답을 기존 접수/발급 세션 및 채팅 UI로 연결
+  const askGeminiAssistant = async (trimmed) => {
+    try {
+      const res = await fetch('/api/ramos-ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: trimmed,
+          history: messages.slice(-6).map((m) => ({
+            role: m.role,
+            text: m.text,
+          })),
+          context: buildSafeContext(),
+        }),
+      });
+
+      if (!res.ok) throw new Error('API failed');
+      const ai = await res.json();
+
+      // 1) [MASTER 전용] 대기 문서 즉시 발급 처리 세션 연결
+      if (ai.intent === 'START_MASTER_ISSUE' && isMaster) {
+        const pendingDocs = scopedRequests.filter((r) => r.status === 'PENDING');
+        if (pendingDocs.length === 0) {
+          appendAssistantMsg({ text: '현재 처리 대기 중인 문서 접수 건이 없습니다!' });
+          return;
+        }
+        const named =
+          ai.targetRequestName &&
+          pendingDocs.find(
+            (r) => r.targetName && r.targetName.includes(ai.targetRequestName)
+          );
+        if (named) {
+          startMasterIssueTarget(named);
+          return;
+        }
+        if (pendingDocs.length === 1) {
+          startMasterIssueTarget(pendingDocs[0]);
+          return;
+        }
+        setIssueSession({
+          targetReq: null,
+          files: [],
+          step: 'SELECT',
+          processing: false,
+        });
+        const listText = pendingDocs
+          .slice(0, 6)
+          .map((r, i) => `${i + 1}. **[${r.branch}] ${r.targetName}** — ${r.docType}`)
+          .join('\n');
+        appendAssistantMsg({
+          text: `현재 대기 중인 문서가 **${pendingDocs.length}건** 있습니다. 어느 건을 발급 처리할까요?\n\n${listText}`,
+          quickReplies: pendingDocs.slice(0, 5).map((r, i) => `${i + 1}번 ${r.targetName}`),
+        });
+        return;
+      }
+
+      // 2) 원샷 서류 접수 추출 -> 기존 대화형 접수 엔진(intakeSession)과 자동 결합!
+      if (ai.intent === 'START_INTAKE') {
+        const targetDocType =
+          ai.docType === DOC_CATEGORIES[1] ? DOC_CATEGORIES[1] : DOC_CATEGORIES[0];
+
+        const cleanedDraft = { isMasterIntake: isMaster };
+        if (ai.draft && typeof ai.draft === 'object') {
+          Object.entries(ai.draft).forEach(([k, v]) => {
+            if (v !== null && v !== undefined && v !== '') {
+              if (k === 'joinDate' || k === 'birthDate' || k === 'desiredDate') {
+                const norm = normalizeDateInput(String(v));
+                if (norm) cleanedDraft[k] = norm;
+              } else {
+                cleanedDraft[k] = v;
+              }
+            }
+          });
+        }
+
+        const nextStep = findNextMissingStep(targetDocType, cleanedDraft);
+
+        if (!nextStep) {
+          // 모든 필수 항목이 한 문장에 다 들어온 경우 -> 중간 질문 없이 바로 최종 접수 확인!
+          setIntakeSession({
+            docType: targetDocType,
+            draft: cleanedDraft,
+            currentStepKey: null,
+            awaitingConfirm: true,
+            submitting: false,
+          });
+          appendAssistantMsg({
+            text: buildConfirmSummary(targetDocType, cleanedDraft),
+            confirmIntake: true,
+          });
+          return;
+        }
+
+        const qText =
+          typeof nextStep.question === 'function'
+            ? nextStep.question(cleanedDraft)
+            : nextStep.question;
+
+        setIntakeSession({
+          docType: targetDocType,
+          draft: cleanedDraft,
+          currentStepKey: nextStep.key,
+          awaitingConfirm: false,
+          submitting: false,
+        });
+
+        appendAssistantMsg({
+          text: `${ai.reply ? `${ai.reply}\n\n` : ''}${qText}`,
+          quickReplies: nextStep.quickReplies || null,
+          needFileUpload: nextStep.type === 'file',
+          canCancelIntake: true,
+        });
+        return;
+      }
+
+      // 3) 일반 대화 / 브리핑 / 날씨 / 초안 작성 응답
+      const validMenus = [
+        'dashboard', 'scheduler', 'notices', 'req-active', 'req-history',
+        'att-upload', 'att-history', 'surveys', 'user-approval', 'user-list',
+      ];
+      const navButtons =
+        ai.navTarget && validMenus.includes(ai.navTarget)
+          ? [
+              {
+                label: ai.navLabel || '해당 메뉴로 이동',
+                onClick: () => onNavigate(ai.navTarget),
+              },
+            ]
+          : undefined;
+
+      appendAssistantMsg({
+        text: ai.reply || '요청하신 내용을 확인했습니다.',
+        navButtons,
+      });
+    } catch (err) {
+      // 로컬 개발 환경(npm run dev)이거나 API 일시 오류 시 기존 규칙형 엔진으로 안전하게 자동 전환!
+      console.warn('Gemini 연결 폴백 (기존 로컬 엔진 사용):', err);
+      handleGeneralQuery(trimmed);
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
+    const triggerPrompt = (promptText) => {
     const trimmed = promptText.trim();
     if (!trimmed || isTyping) return;
 
@@ -1112,16 +1313,21 @@ export default function RamosAiPanel({
     setInput('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      setIsTyping(false);
-      if (issueSession) {
-        handleMasterIssueAnswer(trimmed);
-      } else if (intakeSession) {
-        handleIntakeStepAnswer(trimmed);
-      } else {
-        handleGeneralQuery(trimmed);
-      }
-    }, 260);
+    // 이미 진행 중인 접수/발급 스텝 답변은 딜레이 없이 즉시 로컬 엔진으로 처리!
+    if (issueSession || intakeSession) {
+      setTimeout(() => {
+        setIsTyping(false);
+        if (issueSession) {
+          handleMasterIssueAnswer(trimmed);
+        } else {
+          handleIntakeStepAnswer(trimmed);
+        }
+      }, 220);
+      return;
+    }
+
+    // 자유 질문 및 첫 요청은 Gemini API 호출
+    askGeminiAssistant(trimmed);
   };
 
   const handleSubmit = (e) => {
@@ -1410,7 +1616,11 @@ return (
         {isTyping && (
           <div className="flex items-center gap-1.5 text-[11px] text-blue-300/80 px-1">
             <Bot className="w-3.5 h-3.5 animate-bounce" />
-            <span>작성 내용 확인 중...</span>
+            <span>
+              {intakeSession || issueSession
+                ? '작성 내용 확인 중...'
+                : 'Ramos AI가 답변을 정리하고 있습니다...'}
+            </span>
           </div>
         )}
         <div ref={bottomRef} />
