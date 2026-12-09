@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   LogOut,
+  X,
 } from 'lucide-react';
 import { ROLES } from '../constants';
 
@@ -21,6 +22,8 @@ export default function Sidebar({
   setActiveMenu,
   isCollapsed,
   setIsCollapsed,
+  isMobileOpen = false,
+  setIsMobileOpen = () => {},
   pendingCount,
   pendingUserCount,
   unreadNoticeCount = 0,
@@ -28,6 +31,13 @@ export default function Sidebar({
   onLogout,
 }) {
   const isMaster = user.role === ROLES.MASTER;
+  // 모바일 드로어가 열려 있을 때는 아이콘 전용 폴딩 모드를 해제해 전체 메뉴명 표시
+  const collapsed = isMobileOpen ? false : isCollapsed;
+
+  const handleSelectMenu = (menuId) => {
+    setActiveMenu(menuId);
+    setIsMobileOpen(false);
+  };
 
   // 문서 메뉴 아코디언 상태
   const isReqSectionActive =
@@ -117,39 +127,60 @@ export default function Sidebar({
   ];
 
   return (
-    <aside
-      className={`relative z-30 h-full overflow-hidden rounded-r-2xl bg-[#0B1E3B] text-white flex flex-col justify-between border-r border-white/10 shadow-[8px_0_26px_-4px_rgba(11,30,59,0.32)] transition-all duration-300 shrink-0 select-none ${
-        isCollapsed ? 'w-20' : 'w-60'
-      }`}
-    >
-      {/* 상단 로고 & 폴딩 토글 버튼 */}
-      <div className="flex-1 flex flex-col min-h-0">
-        <div className="h-20 shrink-0 px-3 flex items-center justify-between border-b border-white/10 overflow-hidden">
-          {!isCollapsed && (
-            <div className="flex-1 h-full flex items-center justify-center overflow-hidden pr-1">
-              <img
-                src="/hr-logo.png"
-                alt="HR Base"
-                onError={(e) => (e.currentTarget.style.display = 'none')}
-                className="w-48 max-w-none h-auto object-contain scale-125 pointer-events-none select-none"
-              />
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setIsCollapsed((prev) => !prev)}
-            title={isCollapsed ? '메뉴 펼치기' : '메뉴 접기'}
-            className={`relative z-10 shrink-0 p-2 rounded-xl bg-white/5 hover:bg-white/15 text-blue-200 hover:text-white transition cursor-pointer ${
-              isCollapsed ? 'mx-auto' : ''
-            }`}
-          >
-            {isCollapsed ? (
-              <ChevronRight className="w-4 h-4" />
-            ) : (
-              <ChevronLeft className="w-4 h-4" />
+    <>
+      {/* 모바일 전용 배경 딤(Backdrop) 오버레이 */}
+      <div
+        onClick={() => setIsMobileOpen(false)}
+        className={`fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[2px] transition-opacity duration-300 lg:hidden ${
+          isMobileOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      />
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 lg:relative lg:z-30 h-full overflow-hidden rounded-r-2xl bg-[#0B1E3B] text-white flex flex-col justify-between border-r border-white/10 shadow-[8px_0_26px_-4px_rgba(11,30,59,0.32)] transition-all duration-300 shrink-0 select-none ${
+          isMobileOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0'
+        } ${collapsed ? 'lg:w-20' : 'lg:w-60'}`}
+      >
+        {/* 상단 로고 & 폴딩/모바일 닫기 버튼 */}
+        <div className="flex-1 flex flex-col min-h-0">
+          <div className="h-16 lg:h-20 shrink-0 px-3 flex items-center justify-between border-b border-white/10 overflow-hidden">
+            {!collapsed && (
+              <div className="flex-1 h-full flex items-center justify-center overflow-hidden pr-1">
+                <img
+                  src="/hr-logo.png"
+                  alt="HR Base"
+                  onError={(e) => (e.currentTarget.style.display = 'none')}
+                  className="w-44 lg:w-48 max-w-none h-auto object-contain scale-115 lg:scale-125 pointer-events-none select-none"
+                />
+              </div>
             )}
-          </button>
-        </div>
+
+            {/* PC 전용 폴딩 버튼 */}
+            <button
+              type="button"
+              onClick={() => setIsCollapsed((prev) => !prev)}
+              title={collapsed ? '메뉴 펼치기' : '메뉴 접기'}
+              className={`hidden lg:inline-flex relative z-10 shrink-0 p-2 rounded-xl bg-white/5 hover:bg-white/15 text-blue-200 hover:text-white transition cursor-pointer ${
+                collapsed ? 'mx-auto' : ''
+              }`}
+            >
+              {collapsed ? (
+                <ChevronRight className="w-4 h-4" />
+              ) : (
+                <ChevronLeft className="w-4 h-4" />
+              )}
+            </button>
+
+            {/* 모바일 전용 드로어 닫기 버튼 */}
+            <button
+              type="button"
+              onClick={() => setIsMobileOpen(false)}
+              title="메뉴 닫기"
+              className="lg:hidden relative z-10 shrink-0 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-blue-100 hover:text-white transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
       {/* 접속자 프로필 요약 카드 */}
         <div className="p-3.5 border-b border-white/10">
@@ -511,6 +542,7 @@ export default function Sidebar({
           {!isCollapsed && <span>로그아웃</span>}
         </button>
       </div>
-    </aside>
+     </aside>
+    </>
   );
 }

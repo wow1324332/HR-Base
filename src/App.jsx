@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
-import { Sparkles, X } from 'lucide-react';
+import { Sparkles, X, Menu } from 'lucide-react';
 import { db } from './firebaseConfig';
 import LoginModal from './components/LoginModal';
 import LoadingTransition from './components/LoadingTransition';
@@ -23,6 +23,7 @@ export default function App() {
   const [isLoadingBoard, setIsLoadingBoard] = useState(false);
   const [activeMenu, setActiveMenu] = useState('dashboard'); // 'dashboard' | 'requests' | 'users'
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isBoardScrolled, setIsBoardScrolled] = useState(false);
   const [isAiFloatingOpen, setIsAiFloatingOpen] = useState(false);
   const [enableAiAnim, setEnableAiAnim] = useState(false);
@@ -31,6 +32,7 @@ export default function App() {
     setIsBoardScrolled(false);
     setEnableAiAnim(false);
     setIsAiFloatingOpen(false);
+    setIsMobileMenuOpen(false);
   }, [activeMenu]);
 
   // Firestore 실시간 신청 목록 및 지사 계정 상태
@@ -254,21 +256,29 @@ export default function App() {
     'user-list': '회원 관리 / 가입 회원 정보',
   };
 
+  const totalMobileBadge =
+    unreadNoticeCount +
+    pendingCount +
+    pendingAttendanceCount +
+    (isMaster ? pendingUserCount : 0);
+
   return (
     <div
-      className="h-screen overflow-hidden bg-[#E8F0FE] bg-cover bg-no-repeat bg-fixed text-slate-900 flex"
+      className="h-[100dvh] overflow-hidden bg-[#E8F0FE] bg-cover bg-no-repeat bg-fixed text-slate-900 flex"
       style={{
         backgroundImage: "url('/app-bg.webp')",
         backgroundPosition: 'right bottom',
       }}
     >
-      {/* 좌측 폴딩 사이드바 */}
+      {/* 좌측 폴딩 사이드바 (모바일에서는 슬라이드 드로어로 동작) */}
       <Sidebar
         user={user}
         activeMenu={activeMenu}
         setActiveMenu={setActiveMenu}
         isCollapsed={isSidebarCollapsed}
         setIsCollapsed={setIsSidebarCollapsed}
+        isMobileOpen={isMobileMenuOpen}
+        setIsMobileOpen={setIsMobileMenuOpen}
         pendingCount={pendingCount}
         pendingUserCount={pendingUserCount}
         unreadNoticeCount={unreadNoticeCount}
@@ -276,30 +286,44 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      {/* 우측 메인 컨텐츠 컬럼 (-ml-5로 사이드바 라운딩 모서리 뒤쪽까지 빈틈없이 채움) */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden -ml-5">
-        {/* 상단 슬림 페이지 헤더 (pl-11로 좌측 밀림 보정하여 기존 여백 그대로 유지) */}
+      {/* 우측 메인 컨텐츠 컬럼 (PC에서만 lg:-ml-5로 사이드바 라운딩 뒤쪽을 채움) */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden lg:-ml-5">
+        {/* 상단 슬림 페이지 헤더 (모바일 14~16 높이 컴팩트화 + 좌측 햄버거 버튼) */}
         <header
-          className={`h-20 shrink-0 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 pl-11 pr-6 flex items-center justify-between z-20 transition-shadow duration-200 ${
+          className={`h-14 sm:h-16 lg:h-20 shrink-0 bg-gradient-to-r from-[#E8F0FE] via-[#F0F5FF] to-[#E1ECFE] border-b border-blue-200/80 px-3.5 sm:px-5 lg:pl-11 lg:pr-6 flex items-center justify-between gap-2 z-20 transition-shadow duration-200 ${
             isBoardScrolled
               ? 'shadow-[0_8px_20px_-8px_rgba(11,30,59,0.15)]'
               : 'shadow-xs'
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            <span className="w-1.5 h-5 rounded-full bg-blue-600" />
-            <h1 className="text-base font-extrabold text-[#0B1E3B] tracking-tight">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            {/* 모바일 전용 메뉴 열기 버튼 (+ 미확인 알림 도트) */}
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              title="메뉴 열기"
+              className="lg:hidden relative shrink-0 p-2 -ml-1 rounded-xl bg-white/85 hover:bg-white border border-blue-200/80 text-[#0B1E3B] shadow-2xs cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+              {totalMobileBadge > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#E8F0FE]" />
+              )}
+            </button>
+
+            <span className="hidden sm:inline-block w-1.5 h-5 rounded-full bg-blue-600 shrink-0" />
+            <h1 className="text-sm sm:text-base font-extrabold text-[#0B1E3B] tracking-tight truncate">
               {menuTitleMap[activeMenu]}
             </h1>
           </div>
-          <div className="px-3 py-1.5 rounded-xl bg-white/80 border border-blue-200/70 text-xs text-slate-600 font-semibold shadow-2xs">
-            {COMPANY_INFO.koName} · <strong className="text-blue-700">{user.branch}</strong>
+
+          <div className="shrink-0 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-white/80 border border-blue-200/70 text-[11px] sm:text-xs text-slate-600 font-semibold shadow-2xs">
+            <span className="hidden sm:inline">{COMPANY_INFO.koName} · </span>
+            <strong className="text-blue-700">{user.branch}</strong>
           </div>
         </header>
 
-        {/* 본문 스크롤 래퍼 (투명 처리하여 뒤쪽 고정 배경이 라운딩 틈새까지 자연스럽게 이어짐 + pl-5 보정) */}
-        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden pl-5">
-
+        {/* 본문 스크롤 래퍼 (PC에서만 lg:pl-5 적용) */}
+        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden lg:pl-5">
           {/* 스크롤 내릴 때만 헤더 바로 아래에 얇게 켜지는 마이크로 블러 페이드 */}
           <div
             className={`pointer-events-none absolute top-0 left-0 right-3 h-4 bg-gradient-to-b from-[#EBF2FC]/90 via-[#EBF2FC]/35 to-transparent backdrop-blur-[1.5px] z-10 transition-opacity duration-200 ${
@@ -311,7 +335,7 @@ export default function App() {
             onScroll={(e) => setIsBoardScrolled(e.currentTarget.scrollTop > 4)}
             className="custom-scrollbar flex-1 min-h-0 w-full overflow-y-auto"
           >
-            <div className="max-w-7xl w-full mx-auto px-6 pt-6 pb-10 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <div className="max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-4 sm:pt-6 pb-24 xl:pb-10 grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
               {/* 선택된 사이드바 메뉴에 따른 화면 전환 (대시보드 8칸 / 외 모든 메뉴 12칸 풀와이드) */}
               <section
                 className={
@@ -394,12 +418,20 @@ export default function App() {
             )}
           </section>
 
-              {/* AI 업무 비서: 대시보드에서는 우측 4칸 고정, 타 메뉴에서는 잔상 없이 플로팅 전환 */}
+              {/* AI 업무 비서: PC(xl) 대시보드에서는 우측 4칸 고정, 모바일 및 타 메뉴에서는 플로팅 팝업 */}
               <aside
                 className={
                   activeMenu === 'dashboard'
-                    ? 'xl:col-span-4 pb-20 xl:pb-0 xl:sticky xl:top-6 animate-[fadeIn_0.22s_ease-out]'
-                    : `fixed bottom-[152px] right-6 z-40 w-[calc(100vw-3rem)] sm:w-[390px] h-[520px] max-h-[calc(100vh-11.5rem)] origin-bottom-right ${
+                    ? `fixed inset-x-3 bottom-[144px] sm:left-auto sm:right-6 sm:w-[390px] h-[min(510px,calc(100dvh-10.5rem))] z-40 origin-bottom-right ${
+                        enableAiAnim
+                          ? 'transition-[opacity,transform] duration-200 ease-out xl:transition-none'
+                          : 'transition-none'
+                      } ${
+                        isAiFloatingOpen
+                          ? 'opacity-100 scale-100 translate-y-0 shadow-2xl'
+                          : 'opacity-0 scale-95 translate-y-3 pointer-events-none invisible'
+                      } xl:static xl:inset-auto xl:z-auto xl:w-auto xl:h-auto xl:col-span-4 xl:sticky xl:top-6 xl:opacity-100 xl:scale-100 xl:translate-y-0 xl:pointer-events-auto xl:visible xl:shadow-none`
+                    : `fixed inset-x-3 bottom-[144px] sm:left-auto sm:right-6 sm:w-[390px] h-[min(520px,calc(100dvh-10.5rem))] z-40 origin-bottom-right ${
                         enableAiAnim
                           ? 'transition-[opacity,transform] duration-200 ease-out'
                           : 'transition-none'
@@ -413,12 +445,12 @@ export default function App() {
                 <div
                   className={
                     activeMenu === 'dashboard'
-                      ? 'h-[520px] xl:h-[calc(100vh-12rem)]'
+                      ? 'h-full xl:h-[calc(100dvh-12rem)] relative'
                       : 'h-full relative'
                   }
                 >
-                  {/* 플로팅 팝업 상태일 때 외곽 우측 상단 닫기 버튼 */}
-                  {activeMenu !== 'dashboard' && isAiFloatingOpen && (
+                  {/* 플로팅 팝업 상태일 때 외곽 우측 상단 닫기 버튼 (PC 대시보드 고정 모드에서는 숨김) */}
+                  {isAiFloatingOpen && (
                     <button
                       type="button"
                       onClick={() => {
@@ -426,7 +458,9 @@ export default function App() {
                         setIsAiFloatingOpen(false);
                       }}
                       title="AI 비서 접기"
-                      className="absolute -top-2.5 -right-2.5 z-20 w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-white border-2 border-white shadow-md flex items-center justify-center transition cursor-pointer"
+                      className={`${
+                        activeMenu === 'dashboard' ? 'xl:hidden ' : ''
+                      }absolute -top-2.5 -right-2 z-20 w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-white border-2 border-white shadow-md flex items-center justify-center transition cursor-pointer`}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -438,7 +472,10 @@ export default function App() {
                     notices={notices}
                     scopedAttendance={scopedAttendance}
                     pendingUserCount={pendingUserCount}
-                    onNavigate={setActiveMenu}
+                    onNavigate={(targetMenu) => {
+                      setActiveMenu(targetMenu);
+                      setIsAiFloatingOpen(false);
+                    }}
                     onOpenRequestModal={(prefillData) =>
                       setExternalFormModal({
                         isOpen: true,
@@ -453,16 +490,16 @@ export default function App() {
         </div>
       </div>
 
-      {/* 대시보드 외 메뉴 전용: 메신저 플로팅 바로 위에 부드럽게 떠오르는 Ramos AI 토글 버튼 */}
+      {/* Ramos AI 플로팅 토글 버튼 (모바일에서는 대시보드 포함 항상 노출 / PC 대시보드에서만 숨김) */}
       <button
         type="button"
         onClick={() => {
           setEnableAiAnim(true);
           setIsAiFloatingOpen((prev) => !prev);
         }}
-        className={`fixed bottom-[92px] right-6 z-40 h-12 px-4 rounded-full font-extrabold text-xs flex items-center gap-2 transition-all duration-250 ease-out cursor-pointer ${
+        className={`fixed bottom-[86px] sm:bottom-[92px] right-4 sm:right-6 z-40 h-11 sm:h-12 px-3.5 sm:px-4 rounded-full font-extrabold text-xs flex items-center gap-2 transition-all duration-250 ease-out cursor-pointer ${
           activeMenu === 'dashboard'
-            ? 'opacity-0 translate-y-3 scale-90 pointer-events-none'
+            ? 'opacity-100 translate-y-0 scale-100 xl:opacity-0 xl:translate-y-3 xl:scale-90 xl:pointer-events-none'
             : 'opacity-100 translate-y-0 scale-100'
         } ${
           isAiFloatingOpen
@@ -473,7 +510,7 @@ export default function App() {
         {isAiFloatingOpen ? (
           <>
             <X className="w-4 h-4 text-blue-200" />
-            <span>AI 비서 접기</span>
+            <span>AI 접기</span>
           </>
         ) : (
           <>
