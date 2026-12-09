@@ -2,14 +2,33 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/png" href="/icon.png" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+
+    <!-- PWA 매니페스트 & 안드로이드 앱 모드 설정 -->
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#0B1E3B" />
+    <meta name="mobile-web-app-capable" content="yes" />
+
+    <!-- iOS(아이폰/아이패드) 홈 화면 아이콘 & 상태바 설정 -->
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="HR Base" />
+
     <title>HR Base | Ramos Technology</title>
   </head>
   <body class="bg-[#0A1628]">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+    </script>
   </body>
 </html>
