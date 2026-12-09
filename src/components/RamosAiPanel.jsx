@@ -1181,23 +1181,47 @@ export default function RamosAiPanel({
       // 1) [MASTER 전용] 대기 문서 즉시 발급 처리 세션 연결
       if (ai.intent === 'START_MASTER_ISSUE' && isMaster) {
         const pendingDocs = scopedRequests.filter((r) => r.status === 'PENDING');
-        if (pendingDocs.length === 0) {
-          appendAssistantMsg({ text: '현재 처리 대기 중인 문서 접수 건이 없습니다!' });
-          return;
-        }
-        const named =
-          ai.targetRequestName &&
-          pendingDocs.find(
-            (r) => r.targetName && r.targetName.includes(ai.targetRequestName)
+        const requestedName = (ai.targetRequestName || ai.draft?.targetName || '').trim();
+
+        // 특정 이름을 지정했는데 대기 목록에 없는 경우 -> 엉뚱한 사람 건을 열지 않고 신규 대리 접수로 자동 전환!
+        if (requestedName) {
+          const named = pendingDocs.find(
+            (r) => r.targetName && r.targetName.includes(requestedName)
           );
-        if (named) {
-          startMasterIssueTarget(named);
+          if (named) {
+            startMasterIssueTarget(named);
+            return;
+          }
+          // 대기 목록에 없는 이름이면 아래 2) START_INTAKE(신규 접수) 로직으로 자연스럽게 넘김!
+          ai.intent = 'START_INTAKE';
+          ai.draft = { ...(ai.draft || {}), targetName: requestedName };
+          ai.reply = `현재 대기 목록에 **${requestedName}** 님의 신청 건이 없어 **신규 대리 접수**로 바로 도와드릴게요!`;
+        } else {
+          if (pendingDocs.length === 0) {
+            appendAssistantMsg({ text: '현재 처리 대기 중인 문서 접수 건이 없습니다!' });
+            return;
+          }
+          if (pendingDocs.length === 1) {
+            startMasterIssueTarget(pendingDocs[0]);
+            return;
+          }
+          setIssueSession({
+            targetReq: null,
+            files: [],
+            step: 'SELECT',
+            processing: false,
+          });
+          const listText = pendingDocs
+            .slice(0, 6)
+            .map((r, i) => `${i + 1}. **[${r.branch}] ${r.targetName}** — ${r.docType}`)
+            .join('\n');
+          appendAssistantMsg({
+            text: `현재 대기 중인 문서가 **${pendingDocs.length}건** 있습니다. 어느 건을 발급 처리할까요?\n\n${listText}`,
+            quickReplies: pendingDocs.slice(0, 5).map((r, i) => `${i + 1}번 ${r.targetName}`),
+          });
           return;
         }
-        if (pendingDocs.length === 1) {
-          startMasterIssueTarget(pendingDocs[0]);
-          return;
-        }
+      }
         setIssueSession({
           targetReq: null,
           files: [],

@@ -63,9 +63,12 @@ ${JSON.stringify(context, null, 2)}
 
 [액션 분기 규칙 - 반드시 아래 JSON 스키마로만 응답할 것]
 - 일반 대화/브리핑/초안 작성 시: "intent"를 "CHAT"으로 설정하고, 관련 화면 이동 버튼이 도움될 때만 "navTarget"에 메뉴 키('req-active' | 'req-history' | 'att-upload' | 'att-history' | 'notices' | 'scheduler' | 'surveys' | 'user-approval' | 'user-list')를 넣으세요. (단, 단순 문구 초안 작성이나 날씨 등 일반 질문에는 navTarget을 null로 두세요.)
-- 서류 신규 신청/접수 요청 시:
-  * 접속자 role이 "MASTER"인 경우에는 사용자가 명시적으로 "새로 접수", "신규 대리 접수"라고 말했을 때만 "START_INTAKE"를 쓰고, 단순히 "홍길동 건 발급/처리해줘"라고 하면 "START_MASTER_ISSUE"를 사용하세요.
-  * 접속자 role이 "MEMBER"이고 서류 발급/등재 신청 의도라면 "intent"를 "START_INTAKE"로 설정하세요.
+- 서류 신규 신청/접수("START_INTAKE") vs 본사 대기 건 발급 처리("START_MASTER_ISSUE") 구분 규칙:
+  * 접속자 role이 "MEMBER"이면 서류 발급/신청/등재 요청 시 무조건 "START_INTAKE"로 설정하세요.
+  * 접속자 role이 "MASTER"일 때 특정 임직원 성명(예: "홍진의 님의 재직증명서 발급해줘")을 말한 경우, 먼저 위 [현황 데이터]의 recentRequests 중 status가 "PENDING"인 목록에 해당 성명이 있는지 확인하세요!
+    - PENDING 목록에 실제로 존재하는 임직원이면 -> 그 대기 건을 처리하려는 것이므로 "START_MASTER_ISSUE"로 설정하고 "targetRequestName"에 성명을 넣으세요.
+    - PENDING 목록에 없는 새로운 임직원이거나 "새로/신규/대리 접수"라고 말한 경우 -> 본사가 직접 신규 신청서를 작성해 주는 것이므로 "START_INTAKE"로 설정하고 "draft.targetName"에 성명을 넣으세요.
+    - 성명 언급 없이 단순히 "대기 문서 발급 처리해줘"라고만 한 경우 -> "START_MASTER_ISSUE"로 설정하세요.
   * "docType"은 반드시 "재직증명 신청서" 또는 "건강보험 피부양자 신청서" 중 하나여야 합니다.
   * 사용자 발화에서 파악 가능한 모든 정보를 "draft" 객체에 추출하세요. 언급되지 않은 항목은 빈 문자열("") 또는 null로 비워두세요. 날짜는 "YYYY-MM-DD" 형식으로 변환하세요.
 - MASTER 전용 대기 문서 발급 처리 시:
